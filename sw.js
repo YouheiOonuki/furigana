@@ -1,3 +1,4 @@
+/* yorozu-common:sw-frameless — 共通の枠（youheioonuki.github.io の tools/common/sw-frame.js）を持たない訳: 辞書（dict/）をキャッシュ優先で返し、辞書のキャッシュを掃除から外すので、枠の取り方（ネットワーク優先・自分のキャッシュを全部掃除）と違う（yorozu-plans D1333・Q-1588） */
 /**
  * ふりがなメーカー - sw.js（Service Worker。オフライン対応にするツールだけ使う）
  * hoshizora-sanpo の sw.js と同じ方針:
