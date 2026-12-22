@@ -103,15 +103,14 @@ test('振らないもの: 未知語・固有名詞。直した読みで「振ら
   assert.equal(unitOf(analyse(S, { user }), '三毛猫').ruby, false);
 });
 
-test('日付: 算用数字の後の 月 は がつ、日 は日付の読み（1 日は読み分けあり）', () => {
-  const u = analyse('4月10日（金）と5月1日と6月15日に集まります。');
-  assert.equal(u.filter((x) => x.text === '月').every((x) => x.reading === 'がつ'), true);
-  assert.equal(unitOf(u, '10日').reading, 'とおか');
-  assert.equal(unitOf(u, '1日').reading, 'ついたち');
-  assert.equal(unitOf(u, '1日').mark, 'amb');
-  assert.equal(unitOf(u, '日').reading, 'にち');   // 15日 は 15 + にち
+test('日付: 「N月N日」は話す時の読みで点線なし。片方だけの 月・日 は、月 は がつ、日 は日付の読み（1 日は読み分けあり）で点線を残す', () => {
+  const s = '4月10日（金）と5月1日と6月15日に集まります。';
+  const u = analyse(s);
+  const got = (x) => x.filter((w) => w.word && /[月日]$/.test(w.text)).map((w) => w.text + '=' + w.reading + (w.mark ? '[' + w.mark + ']' : '')).join(' ');
+  assert.equal(got(u), '4月=しがつ 10日=とおか 5月=ごがつ 1日=ついたち 6月=ろくがつ 15日=じゅうごにち');
+  assert.equal(got(analyse('4月と、10日と、1日と、15日。')), '月=がつ[one] 10日=とおか[one] 1日=ついたち[amb] 日=にち[one]');
   // 地の文と語の単位をつなぐと本文に戻る
-  assert.equal(u.map((x) => x.text).join(''), '4月10日（金）と5月1日と6月15日に集まります。');
+  assert.equal(u.map((x) => x.text).join(''), s);
 });
 
 test('単位をつなぐと、どの設定でも本文に戻る', () => {

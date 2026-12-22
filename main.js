@@ -21,7 +21,6 @@
       noWorker: 'このブラウザでは解析できません（Web Worker のモジュールに未対応）。新しいブラウザでお試しください。',
       summary: function (s) { return '振った語 ' + s.ruby + '（うち点線 ' + s.marked + '）・振らなかった語（人名・知らない語など）' + s.skipped + '。'; },
       overLimit: function (n) { return '10,000 字を超えた分（' + n.toLocaleString('ja-JP') + ' 字）は使いません。'; },
-      empty: '',
       readerHint: {
         0: 'すべての漢字に振ります。',
         2: '1年生で習う字だけの語には振りません。', 3: '2年生までに習う字だけの語には振りません。',
@@ -67,7 +66,6 @@
       noWorker: 'This browser cannot run the analyzer (module workers are not supported). Please try a newer browser.',
       summary: function (s) { return s.ruby + ' words with furigana (' + s.marked + ' underlined as unsure); ' + s.skipped + ' left without (names, unknown words).'; },
       overLimit: function (n) { return 'Text beyond 10,000 characters (' + n.toLocaleString('en-US') + ' more) is ignored.'; },
-      empty: '',
       readerHint: {
         0: 'Furigana on every kanji word.',
         2: 'No furigana on words made only of Grade 1 kanji.', 3: 'No furigana on words made only of Grade 1–2 kanji.',
@@ -213,6 +211,7 @@
   function analyse() {
     var text = currentText();
     if (!text.trim()) { last = { text: '', raw: [], units: [], pieces: [] }; render(); status(T.idle); return; }
+    if (!last.units.length) render();   // 例を消す（貼った文の結果が出るまで、例を結果と見まちがえない）
     ensureWorker();
     if (!workerReady) return;   // 読み込みが終わると ready からもう一度呼ばれる
     if (last.text === text && last.raw) { relayout(); return; }
@@ -228,10 +227,12 @@
     });
   }
   // 設定・直した読みが変わったら、解析はそのままで振り直す
+  function annotateText(text, raw) {
+    return Calc.annotate(text, Calc.alignTokens(text, raw), { reader: settings.reader }, { levels: levels, user: userDict, extra: extra || {}, amb: C.ambiguousReadings.value });
+  }
   function relayout() {
     if (!last.text) { render(); return; }
-    var toks = Calc.alignTokens(last.text, last.raw);
-    last.units = Calc.annotate(last.text, toks, { reader: settings.reader }, { levels: levels, user: userDict, extra: extra || {}, amb: C.ambiguousReadings.value });
+    last.units = annotateText(last.text, last.raw);
     last.pieces = Calc.toPieces(last.units, settings.script);
     render();
     status(T.summary(Calc.summarize(last.units)));
@@ -252,15 +253,18 @@
     var title = u.ruby && u.mark && withMarks ? ' title="' + Calc.escHtml(T.markTitle[u.mark] || '') + '"' : '';
     return '<span class="' + cls + '" data-i="' + i + '" tabindex="0" role="button"' + title + '>' + inner + '</span>';
   }
-  function sheetHtml(withMarks, tappable) {
-    var h = last.units.map(function (u, i) { return unitHtml(u, i, withMarks); }).join('');
+  function sheetHtml(withMarks, tappable, units) {
+    var h = (units || last.units).map(function (u, i) { return unitHtml(u, i, withMarks); }).join('');
     if (!tappable) h = h.replace(/ tabindex="0" role="button"/g, '');
     return h;
   }
   function render() {
     el.preview.className = 'sheet size-' + settings.size;
     if (!last.units.length) {
-      el.preview.innerHTML = '<p class="sheet-empty">' + Calc.escHtml(T.empty) + '</p>';
+      // 欄が空なら例に振った結果。last には入れないので、印刷・コピーには出ない
+      var ex = Calc.EXAMPLE;
+      el.preview.innerHTML = currentText().trim() ? '' :
+        '<p class="sheet-example">' + sheetHtml(settings.showMarks, false, annotateText(ex.text, ex.tokens)) + '</p>';
       el.out.value = '';
       updateFixbar();
       return;
@@ -490,7 +494,7 @@
   var saved = store.get('text', '');
   if (typeof saved === 'string' && saved) { el.src.value = Calc.clampInput(saved).text; }
   takeIncoming();
-  if (el.src.value) onInput();
+  if (el.src.value) onInput(); else render();
 
   // 登録は main.js と同じ階層の sw.js（/furigana/sw.js）だけ。scope: '/' を指定しない（README「ツールを追加するとき」13）
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

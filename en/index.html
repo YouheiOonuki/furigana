@@ -68,7 +68,7 @@
     <!-- 画面の骨組み「入力 → 結果」（yorozu-plans の docs/SCREEN.md 1.1）。文と読む人 → 見本（結果）と印刷・コピー → くわしい設定などは details -->
     <section class="card" id="sec-input" aria-label="Text and settings">
       <label for="src" class="big-label">Japanese text</label>
-      <textarea id="src" rows="6" placeholder="e.g. 三毛猫が大勢の前で額に汗をかいた。" lang="ja" autocomplete="off" spellcheck="false"></textarea>
+      <textarea id="src" rows="6" placeholder="e.g. 楽器を持って、八時十分までに体育館に来てください。" lang="ja" autocomplete="off" spellcheck="false"></textarea>
       <output class="counter small"><span id="count">0</span> / 10,000 characters <span id="limit-msg" class="field-error" aria-live="polite"></span></output>
       <div class="field">
         <label for="reader">Show furigana for</label>
@@ -92,7 +92,7 @@
 
     <section class="card" id="sec-preview" aria-labelledby="h-preview">
       <h2 id="h-preview">Preview</h2>
-      <div id="preview" class="sheet size-m" lang="ja"><p class="sheet-empty"></p></div>
+      <div id="preview" class="sheet size-m" lang="ja"></div>
       <div class="actions" id="actions">
         <button type="button" class="btn-primary" data-action="print">Print (A4)</button>
         <span class="copy-group">

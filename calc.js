@@ -66,6 +66,8 @@
       var at = text.indexOf(s, pos);
       if (at < 0) continue;
       var r = t.reading && t.reading !== '*' ? kataToHira(t.reading) : '';
+      // 四年 の 四 は よ（二千二十四年・四年ぶり。解析器は よん と読む）
+      if (s === '四' && text.charAt(at + 1) === '年') r = 'よ';
       out.push({ s: s, r: r, pos: t.partOfSpeech || '', pos1: t.partOfSpeechSubcategory1 || '', start: at, end: at + s.length });
       pos = at + s.length;
     }
@@ -100,6 +102,124 @@
   // 2〜10・14・20・24 日は数字ごと読む（ふつか・とおか…）。1 日は ついたち／いちにち で割れるので「読み分けあり」。ほかは「にち」
   var DAY_READINGS = { 1: 'ついたち', 2: 'ふつか', 3: 'みっか', 4: 'よっか', 5: 'いつか', 6: 'むいか', 7: 'なのか', 8: 'ようか', 9: 'ここのか', 10: 'とおか', 14: 'じゅうよっか', 20: 'はつか', 24: 'にじゅうよっか' };
   function toHalfDigits(s) { return s.replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }); }
+
+  // --- 日付と時刻の数（話す時の読み）---
+  // 解析器は数字を 1 字ずつに分けて はちじじゅうふん・じゅういつか と読むので、読みを数から作る。算用数字（半角・全角）・漢数字（三十・三〇）に当てる
+  var NUM_KANA = ['', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
+  var HOUR_ONES = ['', 'いちじ', 'にじ', 'さんじ', 'よじ', 'ごじ', 'ろくじ', 'しちじ', 'はちじ', 'くじ'];
+  var MIN_ONES = ['', 'いっぷん', 'にふん', 'さんぷん', 'よんぷん', 'ごふん', 'ろっぷん', 'ななふん', 'はっぷん', 'きゅうふん'];
+  var DAY_ONES = ['', 'いち', 'に', 'さん', '', 'ご', 'ろく', 'しち', 'はち', 'く'];   // 4 は DAY_READINGS（よっか）
+  var MONTHS = ['', 'いち', 'に', 'さん', 'し', 'ご', 'ろく', 'しち', 'はち', 'く', 'じゅう', 'じゅういち', 'じゅうに'];
+  function tensKana(n) { return (n >= 20 ? NUM_KANA[Math.floor(n / 10)] : '') + (n >= 10 ? 'じゅう' : ''); }
+  function hourReading(n) { return n === 0 ? 'れいじ' : tensKana(n) + (n % 10 ? HOUR_ONES[n % 10] : 'じ'); }
+  function minuteReading(n) {
+    if (n === 0) return 'れいふん';
+    return n % 10 ? tensKana(n) + MIN_ONES[n % 10] : tensKana(n).slice(0, -2) + 'っぷん';
+  }
+  function dayReading(n) { return DAY_READINGS[n] || tensKana(n) + DAY_ONES[n % 10] + 'にち'; }
+  // 日数（1日間 = いちにちかん、3日間 = みっかかん、34日間 = さんじゅうよっかかん）
+  function daysReading(n) {
+    if (n === 1 || n === 100) return (n === 1 ? 'いち' : 'ひゃく') + 'にちかん';
+    return (DAY_READINGS[n] || tensKana(n) + (n % 10 === 4 ? 'よっか' : DAY_ONES[n % 10] + 'にち')) + 'かん';
+  }
+  function yearReading(n) { return tensKana(n) + (n % 10 === 4 ? 'よ' : NUM_KANA[n % 10]) + 'ねん'; }
+  function toNumber(s) {
+    if (s === '百') return 100;
+    var d = toHalfDigits(s).replace(/[〇零一二三四五六七八九]/g, function (c) { return c === '零' ? '0' : String('〇一二三四五六七八九'.indexOf(c)); });
+    var m = /^([0-9]?)十([0-9]?)$/.exec(d);
+    return m ? Number(m[1] || 1) * 10 + Number(m[2] || 0) : Number(d);
+  }
+  var KAN_SRC = '([二三四五六七八九]?十[一二三四五六七八九]?|[〇零一二三四五六七八九]{1,2})';
+  var NUM_SRC = '([0-9０-９]{1,2}|' + KAN_SRC.slice(1);
+  var NUMERAL_RE = /[0-9０-９〇零一二三四五六七八九十百千]/;
+  var DATE_RE = new RegExp('^' + NUM_SRC + '月([ 　]?)' + NUM_SRC + '日(?!間)');
+  // 後ろが な の 十分 は じゅうぶん（など・なら・なの は時刻でも続く）、咲 は 三分咲き
+  var TIME_RE = new RegExp('^' + NUM_SRC + '時(?:(半)|' + NUM_SRC + '分(?!な(?![どらの])|咲))');
+  var HOUR_RE = new RegExp('^' + NUM_SRC + '時(?![間限])');
+  var HOURS_RE = new RegExp('^' + KAN_SRC + '時([間限])');
+  var DAYS_RE = new RegExp('^([0-9０-９]{1,3}|百|' + KAN_SRC.slice(1) + '日間');
+  var DAY_RE = new RegExp('^(百?)' + KAN_SRC + '日');
+  var ERA_RE = /(?:明治|大正|昭和|平成|令和)$/;
+  var YEAR_RE = new RegExp('^(?:(元)|' + NUM_SRC + ')年(度?)');
+  // 4 で終わる年（四年生・4年間・十四年度）
+  var YEAR4_RE = new RegExp('^' + NUM_SRC + '年([生間度]?)');
+  var YEAR4_AFTER = { '': '', 生: 'せい', 間: 'かん', 度: 'ど' };
+  // 二三日・三四年 は「に、さん」「さん、よ」とも読むので、続いた 2 つの数は位取りと見ない（月日・時分・元号の年の中を除く）
+  function isRange(d) { return d.length === 2 && '一二三四五六七八九'.indexOf(d) >= 0; }
+  /**
+   * トークン i から始まる日付・時刻。語の切れ目で終わらない（三分の一・半額・三日月・十分間）、数の途中、端末の辞書に当たる語を含むときは null
+   * @returns {{j:number, parts:Array}|null} j: 最後のトークン。parts: 語 {start, end, segs, mark, alts?}（日付は 月 と 日 で 2 語）
+   */
+  function numberAt(text, toks, i, dicts) {
+    var start = toks[i].start;
+    var before = text.slice(Math.max(0, start - 2), start);
+    if (NUMERAL_RE.test(before.slice(-1)) || /[0-9０-９][.．,，]$/.test(before)) return null;   // 1.5日間・1,024日間
+    var s = text.substr(start, 11), m, n, k;
+    // 語の切れ目で終わり、端末の辞書の語を含まないとき、最後のトークンを返す（だめなら -1）
+    function lastTok(len) {
+      var j = i;
+      while (j < toks.length && toks[j].end < start + len) j++;
+      if (j >= toks.length || toks[j].end !== start + len) return -1;
+      for (var q = i; q <= j; q++) {
+        var d = matchAt(text, toks, q, dicts);
+        if (d && d.src === 'user') return -1;
+      }
+      return j;
+    }
+    function part(from, segs, alts) {
+      var len = segs.reduce(function (a, x) { return a + x.b.length; }, 0);
+      var p = { start: from, end: from + len, segs: segs, mark: alts ? 'amb' : '' };
+      if (alts) p.alts = alts;
+      return p;
+    }
+    if ((m = DATE_RE.exec(s))) {
+      k = toNumber(m[1]); n = toNumber(m[3]);
+      if (k >= 1 && k <= 12 && n >= 1 && n <= 31 && lastTok(m[0].length) >= 0) {
+        var dayAt = start + m[1].length + 1 + m[2].length;
+        return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[1] + '月', r: MONTHS[k] + 'がつ' }]), part(dayAt, [{ b: m[3] + '日', r: dayReading(n) }])] };
+      }
+    }
+    if ((m = TIME_RE.exec(s))) {
+      k = toNumber(m[1]); n = m[2] ? 0 : toNumber(m[3]);
+      if (k <= 24 && n <= 59 && lastTok(m[0].length) >= 0) {
+        return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[1] + '時', r: hourReading(k) }, { b: m[2] || m[3] + '分', r: m[2] ? 'はん' : minuteReading(n) }])] };
+      }
+    }
+    // 漢数字の 一時 は いっとき・ひととき とも読むので、午前・午後の後だけ
+    if ((m = HOUR_RE.exec(s)) && !isRange(m[1]) && (m[1] !== '一' || /午[前後]$/.test(before))) {
+      k = toNumber(m[1]);
+      if (k <= 24 && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: hourReading(k) }])] };
+    }
+    // 日数。二、三日間（に、さんにちかん）・数十日間 は解析器の読みのまま
+    if ((m = DAYS_RE.exec(s)) && !isRange(m[1]) && !/[数何幾]$/.test(before) && !(NUMERAL_RE.test(before.charAt(0)) && /[、，・]$/.test(before))) {
+      n = toNumber(m[1]);
+      if (n >= 1 && n <= 100 && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: daysReading(n) }])] };
+    }
+    // 元号と年。解析器は 令和 を りょうわ、元年度 を もとねんど、四年 を よんねん と読む
+    if (s.slice(0, 2) === '令和' && lastTok(2) >= 0) return { j: lastTok(2), parts: [part(start, [{ b: '令和', r: 'れいわ' }])] };
+    if (ERA_RE.test(before) && (m = YEAR_RE.exec(s))) {
+      n = m[1] ? 1 : toNumber(m[2]);
+      if (n >= 1 && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: (m[1] ? 'がんねん' : yearReading(n)) + (m[3] ? 'ど' : '') }])] };
+    }
+    if ((m = YEAR4_RE.exec(s)) && !isRange(m[1]) && toNumber(m[1]) % 10 === 4) {
+      k = m[1].length + 1;
+      if (m[2] && lastTok(k + 1) >= 0) k++;
+      if (lastTok(k) >= 0) return { j: lastTok(k), parts: [part(start, [{ b: s.slice(0, k), r: yearReading(toNumber(m[1])) + YEAR4_AFTER[s.slice(m[1].length + 1, k)] }])] };
+    }
+    // 四時間・九時間・四時限（解析器は よんじかん・きゅうじかん・よんじげん と読む）。ほかの N時間・N時限 は解析器の読みのまま
+    if ((m = HOURS_RE.exec(s)) && !isRange(m[1])) {
+      k = toNumber(m[1]);
+      if ((k % 10 === 4 || k % 10 === 9) && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: hourReading(k) + (m[2] === '間' ? 'かん' : 'げん') }])] };
+    }
+    // 月の付かない漢数字の日: 解析器が じゅういつか・さんとおか と読む 2 けたと、その前に 百 の付くもの（百十一 などは読みが合っている）だけ。三十日 は みそか とも読む
+    if ((m = DAY_RE.exec(s)) && !isRange(m[2])) {
+      n = toNumber(m[2]);
+      if (n > 10 && n <= 31 && !DAY_READINGS[n] && !(m[1] && n % 10 === 1) && lastTok(m[0].length) >= 0) {
+        return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: (m[1] ? 'ひゃく' : '') + dayReading(n) }], n === 30 && !m[1] ? ['さんじゅうにち', 'みそか'] : null)] };
+      }
+    }
+    return null;
+  }
 
   // --- 追加辞書・端末の辞書の引き当て ---
   // トークンの切れ目から始まり切れ目で終わる、いちばん長い見出しを探す（語の途中には当てない: 市場 の 市 には当てない）
@@ -175,6 +295,17 @@
       var t = toks[i];
       plain(pos, t.start);
       pos = t.start;
+      var na = numberAt(text, toks, i, dicts);
+      if (na) {
+        na.parts.forEach(function (p) {
+          plain(pos, p.start);   // 月 と 日 の間の空き
+          var nu = { segs: p.segs, reading: p.segs.map(function (x) { return x.r; }).join(''), src: 'rule', mark: p.mark, skip: '' };
+          if (p.alts) nu.alts = p.alts;
+          word(p.start, p.end, nu);
+          pos = p.end;
+        });
+        i = na.j + 1; continue;
+      }
       var surfaceHasKanji = hasKanji(t.s);
       var m = matchAt(text, toks, i, dicts);
       if (m) {
@@ -213,7 +344,7 @@
       if (allKanji(t.s) && okToken(t)) {
         var j = i;
         while (j + 1 < toks.length && toks[j + 1].start === toks[j].end && allKanji(toks[j + 1].s) && okToken(toks[j + 1]) &&
-          !matchAt(text, toks, j + 1, dicts)) j++;
+          !matchAt(text, toks, j + 1, dicts) && !numberAt(text, toks, j + 1, dicts)) j++;
         if (j > i) {
           var rd = toks.slice(i, j + 1).map(function (x) { return x.r; }).join('');
           var su = { segs: [{ b: text.slice(t.start, toks[j].end), r: rd }], reading: rd, src: 'analyzer', mark: 'split', skip: '' };
@@ -447,6 +578,31 @@
     };
   }
 
+  // --- 欄が空のときに見本に出す例 ---
+  // 欄の薄い字と同じ文。辞書を読まずに出すため、解析器の出力を写して持つ（tests/example.test.js が解析器と突き合わせる）
+  var EXAMPLE = {
+    text: '楽器を持って、八時十分までに体育館に来てください。',
+    tokens: [
+      { surface: '楽器', reading: 'ガッキ', partOfSpeech: '名詞', partOfSpeechSubcategory1: '一般' },
+      { surface: 'を', reading: 'ヲ', partOfSpeech: '助詞', partOfSpeechSubcategory1: '格助詞' },
+      { surface: '持っ', reading: 'モッ', partOfSpeech: '動詞', partOfSpeechSubcategory1: '自立' },
+      { surface: 'て', reading: 'テ', partOfSpeech: '助詞', partOfSpeechSubcategory1: '接続助詞' },
+      { surface: '、', reading: '、', partOfSpeech: '記号', partOfSpeechSubcategory1: '読点' },
+      { surface: '八', reading: 'ハチ', partOfSpeech: '名詞', partOfSpeechSubcategory1: '数' },
+      { surface: '時', reading: 'ジ', partOfSpeech: '名詞', partOfSpeechSubcategory1: '接尾' },
+      { surface: '十', reading: 'ジュウ', partOfSpeech: '名詞', partOfSpeechSubcategory1: '数' },
+      { surface: '分', reading: 'フン', partOfSpeech: '名詞', partOfSpeechSubcategory1: '接尾' },
+      { surface: 'まで', reading: 'マデ', partOfSpeech: '助詞', partOfSpeechSubcategory1: '副助詞' },
+      { surface: 'に', reading: 'ニ', partOfSpeech: '助詞', partOfSpeechSubcategory1: '格助詞' },
+      { surface: '体育館', reading: 'タイイクカン', partOfSpeech: '名詞', partOfSpeechSubcategory1: '一般' },
+      { surface: 'に', reading: 'ニ', partOfSpeech: '助詞', partOfSpeechSubcategory1: '格助詞' },
+      { surface: '来', reading: 'キ', partOfSpeech: '動詞', partOfSpeechSubcategory1: '自立' },
+      { surface: 'て', reading: 'テ', partOfSpeech: '助詞', partOfSpeechSubcategory1: '接続助詞' },
+      { surface: 'ください', reading: 'クダサイ', partOfSpeech: '動詞', partOfSpeechSubcategory1: '非自立' },
+      { surface: '。', reading: '。', partOfSpeech: '記号', partOfSpeechSubcategory1: '句点' },
+    ],
+  };
+
   // --- 入力の上限 ---
   var MAX_CHARS = 10000;
   function clampInput(text) {
@@ -533,7 +689,7 @@
     toRomaji: toRomaji, toPieces: toPieces, toHtml: toHtml, toAozora: toAozora, toBrackets: toBrackets, toHiraganaOnly: toHiraganaOnly,
     parseAozora: parseAozora, parseBrackets: parseBrackets, parseHtmlRuby: parseHtmlRuby, escHtml: escHtml,
     normalizeUserDict: normalizeUserDict, cleanReading: cleanReading, normalizeSettings: normalizeSettings,
-    MAX_CHARS: MAX_CHARS, clampInput: clampInput, HASH_LIMIT: HASH_LIMIT, makeBookmarklet: makeBookmarklet, readHashText: readHashText, acceptIncoming: acceptIncoming,
+    EXAMPLE: EXAMPLE, MAX_CHARS: MAX_CHARS, clampInput: clampInput, HASH_LIMIT: HASH_LIMIT, makeBookmarklet: makeBookmarklet, readHashText: readHashText, acceptIncoming: acceptIncoming,
     backupFileName: backupFileName, buildBackup: buildBackup, parseBackup: parseBackup,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
