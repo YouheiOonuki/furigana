@@ -101,6 +101,45 @@
   var DAY_READINGS = { 1: 'ついたち', 2: 'ふつか', 3: 'みっか', 4: 'よっか', 5: 'いつか', 6: 'むいか', 7: 'なのか', 8: 'ようか', 9: 'ここのか', 10: 'とおか', 14: 'じゅうよっか', 20: 'はつか', 24: 'にじゅうよっか' };
   function toHalfDigits(s) { return s.replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }); }
 
+  // --- 時刻の「N時N分」（1〜59 分）と「N時半」---
+  // 解析器は数字と 分 を 1 字ずつに分けて はちじじゅうふん と読むので、話す時の読み（はちじ・じっぷん）を数から作る。算用数字（半角・全角）・漢数字（三十・三〇）に当てる
+  var NUM_KANA = ['', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
+  var HOUR_ONES = ['', 'いちじ', 'にじ', 'さんじ', 'よじ', 'ごじ', 'ろくじ', 'しちじ', 'はちじ', 'くじ'];
+  var MIN_ONES = ['', 'いっぷん', 'にふん', 'さんぷん', 'よんぷん', 'ごふん', 'ろっぷん', 'ななふん', 'はっぷん', 'きゅうふん'];
+  function tensKana(n) { return (n >= 20 ? NUM_KANA[Math.floor(n / 10)] : '') + (n >= 10 ? 'じゅう' : ''); }
+  function hourReading(n) { return n === 0 ? 'れいじ' : tensKana(n) + (n % 10 ? HOUR_ONES[n % 10] : 'じ'); }
+  function minuteReading(n) { return n % 10 ? tensKana(n) + MIN_ONES[n % 10] : tensKana(n).slice(0, -2) + 'っぷん'; }
+  function toNumber(s) {
+    var d = toHalfDigits(s).replace(/[〇零一二三四五六七八九]/g, function (c) { return c === '零' ? '0' : String('〇一二三四五六七八九'.indexOf(c)); });
+    var m = /^([0-9]?)十([0-9]?)$/.exec(d);
+    return m ? Number(m[1] || 1) * 10 + Number(m[2] || 0) : Number(d);
+  }
+  var NUM_SRC = '([0-9０-９]{1,2}|[二三四五]?十[一二三四五六七八九]?|[〇零一二三四五]?[〇零一二三四五六七八九])';
+  // 後ろが な の 十分 は じゅうぶん（など・なら・なの は時刻でも続く）、咲 は 三分咲き
+  var TIME_RE = new RegExp('^' + NUM_SRC + '時(?:(半)|' + NUM_SRC + '分(?!な(?![どらの])|咲))');
+  var NUMERAL_RE = /[0-9０-９〇零一二三四五六七八九十百千]/;
+  /**
+   * トークン i から始まる時刻。語の切れ目で終わらない（三分の一・半額・半ば・十分間）、数の途中、端末の辞書に当たる語を含むときは null
+   * @returns {{j:number, segs:Array, reading:string}|null} j: 最後のトークン
+   */
+  function timeAt(text, toks, i, dicts) {
+    var start = toks[i].start;
+    if (start > 0 && NUMERAL_RE.test(text.charAt(start - 1))) return null;
+    var m = TIME_RE.exec(text.substr(start, 11));
+    if (!m) return null;
+    var h = toNumber(m[1]), n = m[2] ? 30 : toNumber(m[3]);
+    if (h > 24 || n < 1 || n > 59) return null;
+    var j = i;
+    while (j < toks.length && toks[j].end < start + m[0].length) j++;
+    if (j >= toks.length || toks[j].end !== start + m[0].length) return null;
+    for (var k = i; k <= j; k++) {
+      var d = matchAt(text, toks, k, dicts);
+      if (d && d.src === 'user') return null;
+    }
+    var hr = hourReading(h), mr = m[2] ? 'はん' : minuteReading(n);
+    return { j: j, segs: [{ b: m[1] + '時', r: hr }, { b: m[2] || m[3] + '分', r: mr }], reading: hr + mr };
+  }
+
   // --- 追加辞書・端末の辞書の引き当て ---
   // トークンの切れ目から始まり切れ目で終わる、いちばん長い見出しを探す（語の途中には当てない: 市場 の 市 には当てない）
   var MAX_JOIN = 8;
@@ -175,6 +214,11 @@
       var t = toks[i];
       plain(pos, t.start);
       pos = t.start;
+      var tm = timeAt(text, toks, i, dicts);
+      if (tm) {
+        word(pos, toks[tm.j].end, { segs: tm.segs, reading: tm.reading, src: 'rule', mark: '', skip: '' });
+        pos = toks[tm.j].end; i = tm.j + 1; continue;
+      }
       var surfaceHasKanji = hasKanji(t.s);
       var m = matchAt(text, toks, i, dicts);
       if (m) {
@@ -213,7 +257,7 @@
       if (allKanji(t.s) && okToken(t)) {
         var j = i;
         while (j + 1 < toks.length && toks[j + 1].start === toks[j].end && allKanji(toks[j + 1].s) && okToken(toks[j + 1]) &&
-          !matchAt(text, toks, j + 1, dicts)) j++;
+          !matchAt(text, toks, j + 1, dicts) && !timeAt(text, toks, j + 1, dicts)) j++;
         if (j > i) {
           var rd = toks.slice(i, j + 1).map(function (x) { return x.r; }).join('');
           var su = { segs: [{ b: text.slice(t.start, toks[j].end), r: rd }], reading: rd, src: 'analyzer', mark: 'split', skip: '' };
@@ -447,6 +491,31 @@
     };
   }
 
+  // --- 欄が空のときに見本に出す例 ---
+  // 欄の薄い字と同じ文。辞書を読まずに出すため、解析器の出力を写して持つ（tests/example.test.js が解析器と突き合わせる）
+  var EXAMPLE = {
+    text: '楽器を持って、八時十分までに体育館に来てください。',
+    tokens: [
+      { surface: '楽器', reading: 'ガッキ', partOfSpeech: '名詞', partOfSpeechSubcategory1: '一般' },
+      { surface: 'を', reading: 'ヲ', partOfSpeech: '助詞', partOfSpeechSubcategory1: '格助詞' },
+      { surface: '持っ', reading: 'モッ', partOfSpeech: '動詞', partOfSpeechSubcategory1: '自立' },
+      { surface: 'て', reading: 'テ', partOfSpeech: '助詞', partOfSpeechSubcategory1: '接続助詞' },
+      { surface: '、', reading: '、', partOfSpeech: '記号', partOfSpeechSubcategory1: '読点' },
+      { surface: '八', reading: 'ハチ', partOfSpeech: '名詞', partOfSpeechSubcategory1: '数' },
+      { surface: '時', reading: 'ジ', partOfSpeech: '名詞', partOfSpeechSubcategory1: '接尾' },
+      { surface: '十', reading: 'ジュウ', partOfSpeech: '名詞', partOfSpeechSubcategory1: '数' },
+      { surface: '分', reading: 'フン', partOfSpeech: '名詞', partOfSpeechSubcategory1: '接尾' },
+      { surface: 'まで', reading: 'マデ', partOfSpeech: '助詞', partOfSpeechSubcategory1: '副助詞' },
+      { surface: 'に', reading: 'ニ', partOfSpeech: '助詞', partOfSpeechSubcategory1: '格助詞' },
+      { surface: '体育館', reading: 'タイイクカン', partOfSpeech: '名詞', partOfSpeechSubcategory1: '一般' },
+      { surface: 'に', reading: 'ニ', partOfSpeech: '助詞', partOfSpeechSubcategory1: '格助詞' },
+      { surface: '来', reading: 'キ', partOfSpeech: '動詞', partOfSpeechSubcategory1: '自立' },
+      { surface: 'て', reading: 'テ', partOfSpeech: '助詞', partOfSpeechSubcategory1: '接続助詞' },
+      { surface: 'ください', reading: 'クダサイ', partOfSpeech: '動詞', partOfSpeechSubcategory1: '非自立' },
+      { surface: '。', reading: '。', partOfSpeech: '記号', partOfSpeechSubcategory1: '句点' },
+    ],
+  };
+
   // --- 入力の上限 ---
   var MAX_CHARS = 10000;
   function clampInput(text) {
@@ -533,7 +602,7 @@
     toRomaji: toRomaji, toPieces: toPieces, toHtml: toHtml, toAozora: toAozora, toBrackets: toBrackets, toHiraganaOnly: toHiraganaOnly,
     parseAozora: parseAozora, parseBrackets: parseBrackets, parseHtmlRuby: parseHtmlRuby, escHtml: escHtml,
     normalizeUserDict: normalizeUserDict, cleanReading: cleanReading, normalizeSettings: normalizeSettings,
-    MAX_CHARS: MAX_CHARS, clampInput: clampInput, HASH_LIMIT: HASH_LIMIT, makeBookmarklet: makeBookmarklet, readHashText: readHashText, acceptIncoming: acceptIncoming,
+    EXAMPLE: EXAMPLE, MAX_CHARS: MAX_CHARS, clampInput: clampInput, HASH_LIMIT: HASH_LIMIT, makeBookmarklet: makeBookmarklet, readHashText: readHashText, acceptIncoming: acceptIncoming,
     backupFileName: backupFileName, buildBackup: buildBackup, parseBackup: parseBackup,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

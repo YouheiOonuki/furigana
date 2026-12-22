@@ -159,9 +159,10 @@ output.counter, output#status-text, output#reader-hint { display: block; font-si
 .sheet.size-xl { font-size: 1.7rem; }
 .sheet rt { font-size: 50%; color: #333; }
 .sheet ruby { ruby-position: over; }
-.sheet-empty { color: #4c565f; }
+.sheet .sheet-example, .sheet .sheet-example rt { color: #4c565f; }
 .sheet .w { cursor: pointer; border-radius: var(--radius); }
 .sheet .w:hover, .sheet .w:focus-visible { background: #dcecef; }
+.sheet .sheet-example .w { cursor: auto; background: none; }
 .sheet .w.m { text-decoration: underline dotted #0e5a6b; text-decoration-thickness: 2px; text-underline-offset: 0.3em; }
 .sheet .w.user rt { color: #197a4b; }
 #sec-preview .hint { font-size: var(--fs-s); color: var(--muted); margin: calc(-1 * var(--sp-2)) 0 var(--sp-2); }
