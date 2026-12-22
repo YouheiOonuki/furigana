@@ -101,43 +101,90 @@
   var DAY_READINGS = { 1: 'ついたち', 2: 'ふつか', 3: 'みっか', 4: 'よっか', 5: 'いつか', 6: 'むいか', 7: 'なのか', 8: 'ようか', 9: 'ここのか', 10: 'とおか', 14: 'じゅうよっか', 20: 'はつか', 24: 'にじゅうよっか' };
   function toHalfDigits(s) { return s.replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }); }
 
-  // --- 時刻の「N時N分」（1〜59 分）と「N時半」---
-  // 解析器は数字と 分 を 1 字ずつに分けて はちじじゅうふん と読むので、話す時の読み（はちじ・じっぷん）を数から作る。算用数字（半角・全角）・漢数字（三十・三〇）に当てる
+  // --- 日付と時刻の数（話す時の読み）---
+  // 解析器は数字を 1 字ずつに分けて はちじじゅうふん・じゅういつか と読むので、読みを数から作る。算用数字（半角・全角）・漢数字（三十・三〇）に当てる
   var NUM_KANA = ['', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
   var HOUR_ONES = ['', 'いちじ', 'にじ', 'さんじ', 'よじ', 'ごじ', 'ろくじ', 'しちじ', 'はちじ', 'くじ'];
   var MIN_ONES = ['', 'いっぷん', 'にふん', 'さんぷん', 'よんぷん', 'ごふん', 'ろっぷん', 'ななふん', 'はっぷん', 'きゅうふん'];
+  var DAY_ONES = ['', 'いち', 'に', 'さん', '', 'ご', 'ろく', 'しち', 'はち', 'く'];   // 4 は DAY_READINGS（よっか）
+  var MONTHS = ['', 'いち', 'に', 'さん', 'し', 'ご', 'ろく', 'しち', 'はち', 'く', 'じゅう', 'じゅういち', 'じゅうに'];
   function tensKana(n) { return (n >= 20 ? NUM_KANA[Math.floor(n / 10)] : '') + (n >= 10 ? 'じゅう' : ''); }
   function hourReading(n) { return n === 0 ? 'れいじ' : tensKana(n) + (n % 10 ? HOUR_ONES[n % 10] : 'じ'); }
-  function minuteReading(n) { return n % 10 ? tensKana(n) + MIN_ONES[n % 10] : tensKana(n).slice(0, -2) + 'っぷん'; }
+  function minuteReading(n) {
+    if (n === 0) return 'れいふん';
+    return n % 10 ? tensKana(n) + MIN_ONES[n % 10] : tensKana(n).slice(0, -2) + 'っぷん';
+  }
+  function dayReading(n) { return DAY_READINGS[n] || tensKana(n) + DAY_ONES[n % 10] + 'にち'; }
   function toNumber(s) {
     var d = toHalfDigits(s).replace(/[〇零一二三四五六七八九]/g, function (c) { return c === '零' ? '0' : String('〇一二三四五六七八九'.indexOf(c)); });
     var m = /^([0-9]?)十([0-9]?)$/.exec(d);
     return m ? Number(m[1] || 1) * 10 + Number(m[2] || 0) : Number(d);
   }
-  var NUM_SRC = '([0-9０-９]{1,2}|[二三四五]?十[一二三四五六七八九]?|[〇零一二三四五]?[〇零一二三四五六七八九])';
+  var KAN_SRC = '([二三四五六七八九]?十[一二三四五六七八九]?|[〇零一二三四五六七八九]{1,2})';
+  var NUM_SRC = '([0-9０-９]{1,2}|' + KAN_SRC.slice(1);
+  var NUMERAL_RE = /[0-9０-９〇零一二三四五六七八九十百千]/;
+  var DATE_RE = new RegExp('^' + NUM_SRC + '月([ 　]?)' + NUM_SRC + '日(?!間)');
   // 後ろが な の 十分 は じゅうぶん（など・なら・なの は時刻でも続く）、咲 は 三分咲き
   var TIME_RE = new RegExp('^' + NUM_SRC + '時(?:(半)|' + NUM_SRC + '分(?!な(?![どらの])|咲))');
-  var NUMERAL_RE = /[0-9０-９〇零一二三四五六七八九十百千]/;
+  var HOUR_RE = new RegExp('^' + NUM_SRC + '時(?![間限])');
+  var HOURS_RE = new RegExp('^' + KAN_SRC + '時間');
+  var DAY_RE = new RegExp('^' + KAN_SRC + '日(?!間)');
   /**
-   * トークン i から始まる時刻。語の切れ目で終わらない（三分の一・半額・半ば・十分間）、数の途中、端末の辞書に当たる語を含むときは null
-   * @returns {{j:number, segs:Array, reading:string}|null} j: 最後のトークン
+   * トークン i から始まる日付・時刻。語の切れ目で終わらない（三分の一・半額・三日月・十分間）、数の途中、端末の辞書に当たる語を含むときは null
+   * @returns {{j:number, parts:Array}|null} j: 最後のトークン。parts: 語 {start, end, segs, mark, alts?}（日付は 月 と 日 で 2 語）
    */
-  function timeAt(text, toks, i, dicts) {
+  function numberAt(text, toks, i, dicts) {
     var start = toks[i].start;
     if (start > 0 && NUMERAL_RE.test(text.charAt(start - 1))) return null;
-    var m = TIME_RE.exec(text.substr(start, 11));
-    if (!m) return null;
-    var h = toNumber(m[1]), n = m[2] ? 30 : toNumber(m[3]);
-    if (h > 24 || n < 1 || n > 59) return null;
-    var j = i;
-    while (j < toks.length && toks[j].end < start + m[0].length) j++;
-    if (j >= toks.length || toks[j].end !== start + m[0].length) return null;
-    for (var k = i; k <= j; k++) {
-      var d = matchAt(text, toks, k, dicts);
-      if (d && d.src === 'user') return null;
+    var s = text.substr(start, 11), m, n, k;
+    // 語の切れ目で終わり、端末の辞書の語を含まないとき、最後のトークンを返す（だめなら -1）
+    function lastTok(len) {
+      var j = i;
+      while (j < toks.length && toks[j].end < start + len) j++;
+      if (j >= toks.length || toks[j].end !== start + len) return -1;
+      for (var q = i; q <= j; q++) {
+        var d = matchAt(text, toks, q, dicts);
+        if (d && d.src === 'user') return -1;
+      }
+      return j;
     }
-    var hr = hourReading(h), mr = m[2] ? 'はん' : minuteReading(n);
-    return { j: j, segs: [{ b: m[1] + '時', r: hr }, { b: m[2] || m[3] + '分', r: mr }], reading: hr + mr };
+    function part(from, segs, alts) {
+      var len = segs.reduce(function (a, x) { return a + x.b.length; }, 0);
+      var p = { start: from, end: from + len, segs: segs, mark: alts ? 'amb' : '' };
+      if (alts) p.alts = alts;
+      return p;
+    }
+    if ((m = DATE_RE.exec(s))) {
+      k = toNumber(m[1]); n = toNumber(m[3]);
+      if (k >= 1 && k <= 12 && n >= 1 && n <= 31 && lastTok(m[0].length) >= 0) {
+        var dayAt = start + m[1].length + 1 + m[2].length;
+        return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[1] + '月', r: MONTHS[k] + 'がつ' }]), part(dayAt, [{ b: m[3] + '日', r: dayReading(n) }])] };
+      }
+    }
+    if ((m = TIME_RE.exec(s))) {
+      k = toNumber(m[1]); n = m[2] ? 0 : toNumber(m[3]);
+      if (k <= 24 && n <= 59 && lastTok(m[0].length) >= 0) {
+        return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[1] + '時', r: hourReading(k) }, { b: m[2] || m[3] + '分', r: m[2] ? 'はん' : minuteReading(n) }])] };
+      }
+    }
+    // 漢数字の 一時 は いっとき・ひととき とも読むので、午前・午後の後だけ
+    if ((m = HOUR_RE.exec(s)) && (m[1] !== '一' || /午[前後]$/.test(text.slice(0, start)))) {
+      k = toNumber(m[1]);
+      if (k <= 24 && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: hourReading(k) }])] };
+    }
+    // 四時間・九時間（解析器は よんじかん・きゅうじかん と読む）。ほかの N時間 は解析器の読みのまま
+    if ((m = HOURS_RE.exec(s))) {
+      k = toNumber(m[1]);
+      if ((k % 10 === 4 || k % 10 === 9) && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: hourReading(k) + 'かん' }])] };
+    }
+    // 月の付かない漢数字の日: 解析器が じゅういつか・さんとおか と読む 2 けただけ。三十日 は みそか とも読む
+    if ((m = DAY_RE.exec(s))) {
+      n = toNumber(m[1]);
+      if (n > 10 && n <= 31 && !DAY_READINGS[n] && lastTok(m[0].length) >= 0) {
+        return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: dayReading(n) }], n === 30 ? ['さんじゅうにち', 'みそか'] : null)] };
+      }
+    }
+    return null;
   }
 
   // --- 追加辞書・端末の辞書の引き当て ---
@@ -214,10 +261,16 @@
       var t = toks[i];
       plain(pos, t.start);
       pos = t.start;
-      var tm = timeAt(text, toks, i, dicts);
-      if (tm) {
-        word(pos, toks[tm.j].end, { segs: tm.segs, reading: tm.reading, src: 'rule', mark: '', skip: '' });
-        pos = toks[tm.j].end; i = tm.j + 1; continue;
+      var na = numberAt(text, toks, i, dicts);
+      if (na) {
+        na.parts.forEach(function (p) {
+          plain(pos, p.start);   // 月 と 日 の間の空き
+          var nu = { segs: p.segs, reading: p.segs.map(function (x) { return x.r; }).join(''), src: 'rule', mark: p.mark, skip: '' };
+          if (p.alts) nu.alts = p.alts;
+          word(p.start, p.end, nu);
+          pos = p.end;
+        });
+        i = na.j + 1; continue;
       }
       var surfaceHasKanji = hasKanji(t.s);
       var m = matchAt(text, toks, i, dicts);
@@ -257,7 +310,7 @@
       if (allKanji(t.s) && okToken(t)) {
         var j = i;
         while (j + 1 < toks.length && toks[j + 1].start === toks[j].end && allKanji(toks[j + 1].s) && okToken(toks[j + 1]) &&
-          !matchAt(text, toks, j + 1, dicts) && !timeAt(text, toks, j + 1, dicts)) j++;
+          !matchAt(text, toks, j + 1, dicts) && !numberAt(text, toks, j + 1, dicts)) j++;
         if (j > i) {
           var rd = toks.slice(i, j + 1).map(function (x) { return x.r; }).join('');
           var su = { segs: [{ b: text.slice(t.start, toks[j].end), r: rd }], reading: rd, src: 'analyzer', mark: 'split', skip: '' };
