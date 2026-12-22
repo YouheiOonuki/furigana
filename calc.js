@@ -115,7 +115,14 @@
     return n % 10 ? tensKana(n) + MIN_ONES[n % 10] : tensKana(n).slice(0, -2) + 'っぷん';
   }
   function dayReading(n) { return DAY_READINGS[n] || tensKana(n) + DAY_ONES[n % 10] + 'にち'; }
+  // 日数（1日間 = いちにちかん、3日間 = みっかかん、34日間 = さんじゅうよっかかん）
+  function daysReading(n) {
+    if (n === 1 || n === 100) return (n === 1 ? 'いち' : 'ひゃく') + 'にちかん';
+    return (DAY_READINGS[n] || tensKana(n) + (n % 10 === 4 ? 'よっか' : DAY_ONES[n % 10] + 'にち')) + 'かん';
+  }
+  function yearReading(n) { return tensKana(n) + (n % 10 === 4 ? 'よ' : NUM_KANA[n % 10]) + 'ねん'; }
   function toNumber(s) {
+    if (s === '百') return 100;
     var d = toHalfDigits(s).replace(/[〇零一二三四五六七八九]/g, function (c) { return c === '零' ? '0' : String('〇一二三四五六七八九'.indexOf(c)); });
     var m = /^([0-9]?)十([0-9]?)$/.exec(d);
     return m ? Number(m[1] || 1) * 10 + Number(m[2] || 0) : Number(d);
@@ -127,15 +134,19 @@
   // 後ろが な の 十分 は じゅうぶん（など・なら・なの は時刻でも続く）、咲 は 三分咲き
   var TIME_RE = new RegExp('^' + NUM_SRC + '時(?:(半)|' + NUM_SRC + '分(?!な(?![どらの])|咲))');
   var HOUR_RE = new RegExp('^' + NUM_SRC + '時(?![間限])');
-  var HOURS_RE = new RegExp('^' + KAN_SRC + '時間');
-  var DAY_RE = new RegExp('^' + KAN_SRC + '日(?!間)');
+  var HOURS_RE = new RegExp('^' + KAN_SRC + '時([間限])');
+  var DAYS_RE = new RegExp('^([0-9０-９]{1,3}|百|' + KAN_SRC.slice(1) + '日間');
+  var DAY_RE = new RegExp('^(百?)' + KAN_SRC + '日');
+  var ERA_RE = /(?:明治|大正|昭和|平成|令和)$/;
+  var YEAR_RE = new RegExp('^(?:(元)|' + NUM_SRC + ')年(度?)');
   /**
    * トークン i から始まる日付・時刻。語の切れ目で終わらない（三分の一・半額・三日月・十分間）、数の途中、端末の辞書に当たる語を含むときは null
    * @returns {{j:number, parts:Array}|null} j: 最後のトークン。parts: 語 {start, end, segs, mark, alts?}（日付は 月 と 日 で 2 語）
    */
   function numberAt(text, toks, i, dicts) {
     var start = toks[i].start;
-    if (start > 0 && NUMERAL_RE.test(text.charAt(start - 1))) return null;
+    var before = text.slice(Math.max(0, start - 2), start);
+    if (NUMERAL_RE.test(before.slice(-1))) return null;
     var s = text.substr(start, 11), m, n, k;
     // 語の切れ目で終わり、端末の辞書の語を含まないとき、最後のトークンを返す（だめなら -1）
     function lastTok(len) {
@@ -168,20 +179,31 @@
       }
     }
     // 漢数字の 一時 は いっとき・ひととき とも読むので、午前・午後の後だけ
-    if ((m = HOUR_RE.exec(s)) && (m[1] !== '一' || /午[前後]$/.test(text.slice(0, start)))) {
+    if ((m = HOUR_RE.exec(s)) && (m[1] !== '一' || /午[前後]$/.test(before))) {
       k = toNumber(m[1]);
       if (k <= 24 && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: hourReading(k) }])] };
     }
-    // 四時間・九時間（解析器は よんじかん・きゅうじかん と読む）。ほかの N時間 は解析器の読みのまま
+    // 日数。二、三日間（に、さんにちかん）・数十日間 は解析器の読みのまま
+    if ((m = DAYS_RE.exec(s)) && !/[数何幾]$/.test(before) && !(NUMERAL_RE.test(before.charAt(0)) && /[、，・]$/.test(before))) {
+      n = toNumber(m[1]);
+      if (n >= 1 && n <= 100 && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: daysReading(n) }])] };
+    }
+    // 元号と年。解析器は 令和 を りょうわ、元年度 を もとねんど、四年 を よんねん と読む
+    if (s.slice(0, 2) === '令和' && lastTok(2) >= 0) return { j: lastTok(2), parts: [part(start, [{ b: '令和', r: 'れいわ' }])] };
+    if (ERA_RE.test(before) && (m = YEAR_RE.exec(s))) {
+      n = m[1] ? 1 : toNumber(m[2]);
+      if (n >= 1 && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: (m[1] ? 'がんねん' : yearReading(n)) + (m[3] ? 'ど' : '') }])] };
+    }
+    // 四時間・九時間・四時限（解析器は よんじかん・きゅうじかん・よんじげん と読む）。ほかの N時間・N時限 は解析器の読みのまま
     if ((m = HOURS_RE.exec(s))) {
       k = toNumber(m[1]);
-      if ((k % 10 === 4 || k % 10 === 9) && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: hourReading(k) + 'かん' }])] };
+      if ((k % 10 === 4 || k % 10 === 9) && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: hourReading(k) + (m[2] === '間' ? 'かん' : 'げん') }])] };
     }
-    // 月の付かない漢数字の日: 解析器が じゅういつか・さんとおか と読む 2 けただけ。三十日 は みそか とも読む
+    // 月の付かない漢数字の日: 解析器が じゅういつか・さんとおか と読む 2 けたと、その前に 百 の付くもの（百十一 などは読みが合っている）だけ。三十日 は みそか とも読む
     if ((m = DAY_RE.exec(s))) {
-      n = toNumber(m[1]);
-      if (n > 10 && n <= 31 && !DAY_READINGS[n] && lastTok(m[0].length) >= 0) {
-        return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: dayReading(n) }], n === 30 ? ['さんじゅうにち', 'みそか'] : null)] };
+      n = toNumber(m[2]);
+      if (n > 10 && n <= 31 && !DAY_READINGS[n] && !(m[1] && n % 10 === 1) && lastTok(m[0].length) >= 0) {
+        return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: (m[1] ? 'ひゃく' : '') + dayReading(n) }], n === 30 && !m[1] ? ['さんじゅうにち', 'みそか'] : null)] };
       }
     }
     return null;
