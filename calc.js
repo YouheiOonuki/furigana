@@ -66,6 +66,8 @@
       var at = text.indexOf(s, pos);
       if (at < 0) continue;
       var r = t.reading && t.reading !== '*' ? kataToHira(t.reading) : '';
+      // 四年 の 四 は よ（二千二十四年・四年ぶり。解析器は よん と読む）
+      if (s === '四' && text.charAt(at + 1) === '年') r = 'よ';
       out.push({ s: s, r: r, pos: t.partOfSpeech || '', pos1: t.partOfSpeechSubcategory1 || '', start: at, end: at + s.length });
       pos = at + s.length;
     }
@@ -139,6 +141,11 @@
   var DAY_RE = new RegExp('^(百?)' + KAN_SRC + '日');
   var ERA_RE = /(?:明治|大正|昭和|平成|令和)$/;
   var YEAR_RE = new RegExp('^(?:(元)|' + NUM_SRC + ')年(度?)');
+  // 4 で終わる年（四年生・4年間・十四年度）
+  var YEAR4_RE = new RegExp('^' + NUM_SRC + '年([生間度]?)');
+  var YEAR4_AFTER = { '': '', 生: 'せい', 間: 'かん', 度: 'ど' };
+  // 二三日・三四年 は「に、さん」「さん、よ」とも読むので、続いた 2 つの数は位取りと見ない（月日・時分・元号の年の中を除く）
+  function isRange(d) { return d.length === 2 && '一二三四五六七八九'.indexOf(d) >= 0; }
   /**
    * トークン i から始まる日付・時刻。語の切れ目で終わらない（三分の一・半額・三日月・十分間）、数の途中、端末の辞書に当たる語を含むときは null
    * @returns {{j:number, parts:Array}|null} j: 最後のトークン。parts: 語 {start, end, segs, mark, alts?}（日付は 月 と 日 で 2 語）
@@ -146,7 +153,7 @@
   function numberAt(text, toks, i, dicts) {
     var start = toks[i].start;
     var before = text.slice(Math.max(0, start - 2), start);
-    if (NUMERAL_RE.test(before.slice(-1))) return null;
+    if (NUMERAL_RE.test(before.slice(-1)) || /[0-9０-９][.．,，]$/.test(before)) return null;   // 1.5日間・1,024日間
     var s = text.substr(start, 11), m, n, k;
     // 語の切れ目で終わり、端末の辞書の語を含まないとき、最後のトークンを返す（だめなら -1）
     function lastTok(len) {
@@ -179,12 +186,12 @@
       }
     }
     // 漢数字の 一時 は いっとき・ひととき とも読むので、午前・午後の後だけ
-    if ((m = HOUR_RE.exec(s)) && (m[1] !== '一' || /午[前後]$/.test(before))) {
+    if ((m = HOUR_RE.exec(s)) && !isRange(m[1]) && (m[1] !== '一' || /午[前後]$/.test(before))) {
       k = toNumber(m[1]);
       if (k <= 24 && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: hourReading(k) }])] };
     }
     // 日数。二、三日間（に、さんにちかん）・数十日間 は解析器の読みのまま
-    if ((m = DAYS_RE.exec(s)) && !/[数何幾]$/.test(before) && !(NUMERAL_RE.test(before.charAt(0)) && /[、，・]$/.test(before))) {
+    if ((m = DAYS_RE.exec(s)) && !isRange(m[1]) && !/[数何幾]$/.test(before) && !(NUMERAL_RE.test(before.charAt(0)) && /[、，・]$/.test(before))) {
       n = toNumber(m[1]);
       if (n >= 1 && n <= 100 && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: daysReading(n) }])] };
     }
@@ -194,13 +201,18 @@
       n = m[1] ? 1 : toNumber(m[2]);
       if (n >= 1 && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: (m[1] ? 'がんねん' : yearReading(n)) + (m[3] ? 'ど' : '') }])] };
     }
+    if ((m = YEAR4_RE.exec(s)) && !isRange(m[1]) && toNumber(m[1]) % 10 === 4) {
+      k = m[1].length + 1;
+      if (m[2] && lastTok(k + 1) >= 0) k++;
+      if (lastTok(k) >= 0) return { j: lastTok(k), parts: [part(start, [{ b: s.slice(0, k), r: yearReading(toNumber(m[1])) + YEAR4_AFTER[s.slice(m[1].length + 1, k)] }])] };
+    }
     // 四時間・九時間・四時限（解析器は よんじかん・きゅうじかん・よんじげん と読む）。ほかの N時間・N時限 は解析器の読みのまま
-    if ((m = HOURS_RE.exec(s))) {
+    if ((m = HOURS_RE.exec(s)) && !isRange(m[1])) {
       k = toNumber(m[1]);
       if ((k % 10 === 4 || k % 10 === 9) && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: hourReading(k) + (m[2] === '間' ? 'かん' : 'げん') }])] };
     }
     // 月の付かない漢数字の日: 解析器が じゅういつか・さんとおか と読む 2 けたと、その前に 百 の付くもの（百十一 などは読みが合っている）だけ。三十日 は みそか とも読む
-    if ((m = DAY_RE.exec(s))) {
+    if ((m = DAY_RE.exec(s)) && !isRange(m[2])) {
       n = toNumber(m[2]);
       if (n > 10 && n <= 31 && !DAY_READINGS[n] && !(m[1] && n % 10 === 1) && lastTok(m[0].length) >= 0) {
         return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: (m[1] ? 'ひゃく' : '') + dayReading(n) }], n === 30 && !m[1] ? ['さんじゅうにち', 'みそか'] : null)] };

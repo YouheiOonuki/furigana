@@ -63,6 +63,7 @@ for (const [name, w] of Object.entries(WRITE)) {
   test(`${name}: 0〜24 時の「N時」と「N時0分」`, () => {
     for (let h = 0; h <= 24; h++) {
       const t = w(h) + '時';
+      if (t === '一二時' || t === '二三時') continue;   // に、さんじ とも読む
       if (t !== '一時') assert.equal(got(t + 'に'), t + '=' + HOURS[h], t);
       assert.equal(got('午後' + t + 'に'), '午後=ごご ' + t + '=' + HOURS[h]);
       const z = t + w(0) + w(0) + '分';
@@ -110,12 +111,44 @@ for (const [name, w] of Object.entries(WRITE)) {
     if (name === '漢数字') spans.push([100, 'ひゃくにちかん']);
     for (const [n, r] of spans) {
       const t = (n === 100 ? '百' : w(n)) + '日間';
+      if (t === '一二日間' || t === '二三日間') continue;   // に、さんにちかん とも読む
       assert.equal(got(t + 'の旅'), t + '=' + r + ' 旅=たび*', t);
     }
   });
 }
 test('100日間・１００日間 も ひゃくにちかん', () => {
   for (const t of ['100日間', '１００日間']) assert.equal(got(t), t + '=ひゃくにちかん');
+});
+
+test('4 で終わる年: 四年・四年生・四年間・四年度 は よねん の形。学年は よんがくねん', () => {
+  const R = { '': '', 生: 'せい', 間: 'かん', 度: 'ど' };
+  for (const [a, r] of Object.entries(R)) {
+    for (const [n, y] of [['四', 'よねん'], ['4', 'よねん'], ['４', 'よねん'], ['十四', 'じゅうよねん'], ['二十四', 'にじゅうよねん'], ['14', 'じゅうよねん'], ['34', 'さんじゅうよねん']]) {
+      assert.equal(got(n + '年' + a), n + '年' + a + '=' + y + r);
+    }
+  }
+  assert.equal(got('第四学年'), '第四学年=だいよんがくねん*');
+  assert.equal(got('小学四年生'), '小学=しょうがく 四年生=よねんせい');
+  assert.equal(got('四年ぶり'), '四年=よねん');
+  assert.equal(got('二千二十四年'), '二千二十四年=にせんにじゅうよねん*');
+  assert.equal(got('九年'), '九年=きゅうねん*');
+  assert.equal(got('2024年'), '年=ねん*');
+});
+
+test('1〜6 年生', () => {
+  const R = ['いちねんせい', 'にねんせい', 'さんねんせい', 'よねんせい', 'ごねんせい', 'ろくねんせい'];
+  R.forEach((r, i) => {
+    assert.equal(got(WRITE.漢数字(i + 1) + '年生').replace('*', ''), WRITE.漢数字(i + 1) + '年生=' + r);
+    for (const n of [String(i + 1), WRITE.全角(i + 1)]) assert.equal(got(n + '年生'), i === 3 ? n + '年生=よねんせい' : '年生=ねんせい');
+  });
+});
+
+test('二三日・三四年 などの続いた 2 つの数と、小数・桁区切りの途中には当てない', () => {
+  assert.equal(got('二三日間'), '二三日間=にさんにちかん*');
+  assert.equal(got('三四時間'), '三四時間=さんよんじかん*');
+  assert.equal(got('三四年'), '三四年=さんよねん*');
+  for (const s of ['二三日', '二三時', '1.5日間', '1,024日間', '2.4年', '1.4時']) assert.ok(!analyse(s).some((u) => u.src === 'rule' && u.text.length > 1 && !/^[45]日$/.test(u.text)), s);
+  assert.equal(got('十二月二三日'), '十二月=じゅうにがつ 二三日=にじゅうさんにち');
 });
 
 test('時限 1〜7: 四時限 は よじげん。ほかは前のまま', () => {
