@@ -1,5 +1,5 @@
 'use strict';
-// 型 A: <main> の最初の段落は答えの文。今の最初の段落（「▶ …」のリンク）は字を変えずにその後ろ。
+// 型 A: <main> の最初の段落は答えの文。今の最初の段落（「…」のリンク）は字を変えずにその後ろ。
 // 足した回: yorozu-plans D976・Q-1192
 // title・description・h1 は変えない（このテストは見ない。字は行のまま）
 const test = require('node:test');
@@ -16,7 +16,7 @@ const firstP = html => {
 const PAGES = [
   ['guide.html',
     '文を貼って「読む人」で学年を選ぶと、その学年で習う字から上を 1 字でも含む語に、語全体のふりがなを振ります。',
-    '<a href="./">▶ ふりがなメーカー を使う</a>'],
+    '<a href="./">ふりがなメーカー を使う</a>'],
 ];
 
 for (const [file, answer, link] of PAGES) {
