@@ -22,7 +22,7 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="theme-color" content="#eef0f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#15191d" media="(prefers-color-scheme: dark)">
 
   <script type="application/ld+json">
@@ -30,7 +30,7 @@
     "@context": "https://schema.org",
     "@type": "WebApplication",
     "name": "ふりがなメーカー",
-    "description": "貼った文に学年別のふりがな（ルビ）を振り、A4 で印刷・コピーできる道具。",
+    "description": "貼った文に学年別のふりがな（ルビ）を振り、A4 で印刷・コピーできるツール。",
     "url": "https://yorozu-craft.com/furigana/",
     "applicationCategory": "EducationalApplication",
     "operatingSystem": "All",
@@ -46,33 +46,50 @@
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./skin-v3.css">
+  <!-- 面の 1 行と見本は main.js で描くので、描き終わるまで本体を見えなくしてレイアウトのずれ（CLS）を防ぐ。3 秒たったら必ず見せる -->
+  <script>document.documentElement.classList.add('js-loading');setTimeout(function(){document.documentElement.classList.remove('js-loading');},3000);</script>
 </head>
 <body class="tool-page">
 
-  <!-- 固定バー（SCREEN D59: 上端）。見本ができて、印刷ボタンが画面の外にあるときだけ出す -->
-  <div class="fixed-bar" id="fixbar" hidden>
-    <div class="fixbar-in">
-      <button type="button" class="btn-primary" data-action="print">印刷する</button>
-      <a href="#sec-preview">プレビューへ</a>
+  <header class="v3-head">
+    <a class="v3-logo" href="../">yorozu-craft</a>
+    <div class="yt-search" role="search" data-base="/" data-lazy>
+      <label for="yt-q" class="visually-hidden">何に困っていますか</label>
+      <div class="yt-row"><input id="yt-q" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="yt-q-list" autocomplete="off" enterkeyhint="go" placeholder="親の医療費が高い、年末調整"><button type="button" class="yt-go">探す</button></div>
+      <ul id="yt-q-list" role="listbox" aria-label="道具の候補" hidden></ul>
+      <p class="yt-status visually-hidden" aria-live="polite"></p>
+      <p class="yt-empty" hidden>見つかりません。<a href="/all/">すべての道具を見る</a></p>
     </div>
-  </div>
-
-  <header class="app-header">
-    <h1>ふりがなメーカー</h1>
-    <p class="subtitle">貼った文に学年別のふりがなを振ります。文は外に送りません。</p>
-    <p class="lang-switch"><a href="./en/" hreflang="en" lang="en">English</a></p>
+    <a class="v3-lang" href="./en/" lang="en" hreflang="en">English</a>
   </header>
 
-  <main class="app-main">
+  <!-- 面が画面の外にある間、上端に出す 1 行。押すと印刷する（SCREEN.md 1.1「v3 の頁」）。例の間は無い -->
+  <div class="fixed-bar v3-pin" id="fixbar" hidden>
+    <button type="button" data-action="print"><span id="fixbar-text"></span><b>印刷する</b></button>
+  </div>
 
-    <!-- 画面の骨組み「入力 → 結果」（yorozu-plans の docs/SCREEN.md 1.1）。文と読む人 → 見本（結果）と印刷・コピー → くわしい設定などは details -->
-    <section class="card" id="sec-input" aria-label="文と設定">
+  <main class="v3-make">
+
+    <h1>ふりがなメーカー</h1>
+
+    <!-- 面: ふりがなを付けた語の数・読む人・主のボタン 1 つ。辞書を読む間は、その進み -->
+    <section class="v3-out" id="result-card" tabindex="-1" aria-label="ふりがな">
+      <div class="v3-say2" id="say" aria-live="polite">
+        <p class="v3-made result-big" id="made"></p>
+        <p class="v3-by" id="by"></p>
+      </div>
+      <button type="button" class="btn-primary" id="print" data-action="print">印刷する</button>
+    </section>
+
+    <!-- 主な入力 -->
+    <section class="v3-set" id="sec-input" aria-label="設定">
       <label for="src" class="big-label">ふりがなを付ける文</label>
       <textarea id="src" rows="6" placeholder="例：楽器を持って、八時十分までに体育館に来てください。" autocomplete="off" spellcheck="false"></textarea>
       <output class="counter small"><span id="count">0</span> / 10,000 字 <span id="limit-msg" class="field-error" aria-live="polite"></span></output>
       <div class="field">
         <label for="reader">読む人</label>
-        <select id="reader">
+        <select id="reader" class="wide">
           <option value="0">すべての漢字（1年生）</option>
           <option value="2">2年生</option>
           <option value="3">3年生</option>
@@ -90,11 +107,11 @@
       </div>
     </section>
 
-    <section class="card" id="sec-preview" aria-labelledby="h-preview">
-      <h2 id="h-preview">プレビュー</h2>
+    <!-- 出来上がりの見本 -->
+    <section class="v3-sample" id="sec-preview" tabindex="-1" aria-labelledby="h-preview">
+      <h2 class="visually-hidden" id="h-preview">見本</h2>
       <div id="preview" class="sheet size-m" lang="ja"></div>
       <div class="actions" id="actions">
-        <button type="button" class="btn-primary" data-action="print">印刷する（A4）</button>
         <span class="copy-group">
           <label for="format" class="visually-hidden">コピーの形式</label>
           <select id="format">
@@ -109,78 +126,90 @@
       </div>
     </section>
 
-    <details class="card" id="more">
-      <summary>出力の形式・くわしい設定</summary>
-      <div class="field">
-        <label class="inline"><input type="checkbox" id="marks" checked> 自信のない読みに点線（画面だけ）</label>
+    <!-- 折りたたみの設定 -->
+    <div class="v3-fold">
+      <div class="v3-opts">
+        <details class="v3-opt" id="more">
+          <summary>出力の形式・くわしい設定</summary>
+          <div class="field">
+            <label class="inline"><input type="checkbox" id="marks" checked> 自信のない読みに点線（画面だけ）</label>
+          </div>
+          <div class="field">
+            <label for="size">文字の大きさ</label>
+            <select id="size">
+              <option value="m">ふつう</option>
+              <option value="l">大きい</option>
+              <option value="xl">とても大きい</option>
+            </select>
+          </div>
+          <div class="field"><label class="inline"><input type="checkbox" id="vertical"> 縦書きで印刷する</label></div>
+          <div class="field"><label class="inline"><input type="checkbox" id="printmarks"> 印刷にも点線を出す</label></div>
+          <div class="field"><label class="inline"><input type="checkbox" id="credit" checked> 紙の下に「yorozu-craft.com/furigana/print/ で作成」と小さく入れる</label></div>
+          <div class="field">
+            <span class="label">ふりがなの字</span>
+            <label class="inline"><input type="radio" name="script" value="hiragana" checked> ひらがな</label>
+            <label class="inline"><input type="radio" name="script" value="romaji"> ローマ字</label>
+          </div>
+          <div class="field">
+            <label for="out">コピーする文（上で選んだ形式）</label>
+            <textarea id="out" rows="5" readonly></textarea>
+          </div>
+        </details>
       </div>
-      <div class="field">
-        <label for="size">文字の大きさ</label>
-        <select id="size">
-          <option value="m">ふつう</option>
-          <option value="l">大きい</option>
-          <option value="xl">とても大きい</option>
-        </select>
-      </div>
-      <div class="field"><label class="inline"><input type="checkbox" id="vertical"> 縦書きで印刷する</label></div>
-      <div class="field"><label class="inline"><input type="checkbox" id="printmarks"> 印刷にも点線を出す</label></div>
-      <div class="field"><label class="inline"><input type="checkbox" id="credit" checked> 紙の下に「yorozu-craft.com/furigana/print/ で作成」と小さく入れる</label></div>
-      <div class="field">
-        <span class="label">ふりがなの字</span>
-        <label class="inline"><input type="radio" name="script" value="hiragana" checked> ひらがな</label>
-        <label class="inline"><input type="radio" name="script" value="romaji"> ローマ字</label>
-      </div>
-      <div class="field">
-        <label for="out">コピーする文（上で選んだ形式）</label>
-        <textarea id="out" rows="5" readonly></textarea>
-      </div>
-    </details>
+    </div>
 
-    <details class="card" id="dict-box">
-      <summary>直した読み（<span id="dict-count">0</span> 語）</summary>
-      <p class="small">直した読みはこの端末に保存され、次の文にも使われます。</p>
-      <ul class="dict-list" id="dict-list"></ul>
-    </details>
+    <div class="v3-rest">
+      <div class="v3-opts">
+        <details class="v3-opt" id="dict-box">
+          <summary>直した読み <span class="opt-state"><span id="dict-count">0</span> 語</span></summary>
+          <p class="small">直した読みはこの端末に保存され、次の文にも使われます。</p>
+          <ul class="dict-list" id="dict-list"></ul>
+        </details>
 
-    <details class="card" id="backup-box">
-      <summary>保存・書き出し・ブックマークレット</summary>
-      <p class="small">入力内容はこの端末のブラウザ（localStorage、キー <code>furigana_*</code>）にだけ保存され、外部には送信されません。書き出し・読み込み・消去はこの画面のボタンから。</p>
-      <p class="btn-row">
-        <button type="button" class="btn" id="backup-export">ファイルに書き出す</button>
-        <button type="button" class="btn" id="backup-import">ファイルから読み込む</button>
-        <button type="button" class="btn" id="clear-all">本文をクリア</button>
-        <button type="button" class="btn" data-reset-storage="furigana_">保存したデータをすべて削除（初期状態に戻す）</button>
-      </p>
-      <input type="file" id="backup-file" accept=".json,application/json" hidden>
-      <p id="backup-msg" class="small" aria-live="polite"></p>
-      <h3>ブックマークレット（パソコン）</h3>
-      <p class="small">下のリンクをブックマークバーへドラッグ。読みたいページで押すと、選んだ文（なければ本文）をここで開きます。</p>
-      <p><a id="bookmarklet" class="chip" href="#">ふりがなを振る</a></p>
-    </details>
+        <details class="v3-opt" id="backup-box">
+          <summary>保存・書き出し・ブックマークレット</summary>
+          <p class="small">入力内容はこの端末のブラウザ（localStorage、キー <code>furigana_*</code>）にだけ保存され、外部には送信されません。書き出し・読み込み・消去はこの画面のボタンから。</p>
+          <p class="btn-row">
+            <button type="button" class="btn" id="backup-export">ファイルに書き出す</button>
+            <button type="button" class="btn" id="backup-import">ファイルから読み込む</button>
+            <button type="button" class="btn" id="clear-all">本文をクリア</button>
+            <button type="button" class="btn" data-reset-storage="furigana_">保存したデータをすべて削除（初期状態に戻す）</button>
+          </p>
+          <input type="file" id="backup-file" accept=".json,application/json" hidden>
+          <p id="backup-msg" class="small" aria-live="polite"></p>
+          <h3>ブックマークレット（パソコン）</h3>
+          <p class="small">下のリンクをブックマークバーへドラッグ。読みたいページで押すと、選んだ文（なければ本文）をここで開きます。</p>
+          <p><a id="bookmarklet" class="chip" href="#">ふりがなを振る</a></p>
+        </details>
 
-    <!-- about-tool: 道具の説明（使い方ページの要約。yorozu-plans QUEUE Q-003） -->
-    <details class="about-tool card opt" id="about-tool">
-      <summary>使い方・しくみ・注意</summary>
-      <h3>ふりがなメーカーでわかること</h3>
-      <p>貼った文の漢字に、読む人の学年に合わせてふりがなを振ります。印刷するか、形式を選んでコピーできます。</p>
-      <h3>使い方の要点</h3>
-      <ul>
-      <li>文を貼ります（1 回に 10,000 字まで）。初めてのときは辞書（約 13MB）を読み込みます。</li>
-      <li>「読む人」で学年を選びます。</li>
-      <li>プレビューで点線の語を確かめ、違う読みはタップして直します。直した読みはこの端末に保存され、次の文にも使われます。</li>
-      </ul>
-      <h3>しくみ</h3>
-      <p>「N年生」を選ぶと、N−1年生までに習う漢字だけでできた語には振りません。N年生で習う字から上を 1 字でも含む語には、語全体に振ります。学年の字は学年別漢字配当表、中学生・大人は常用漢字表で決めます。人名などの固有名詞と、辞書にない語には振りません。点線は自信のない読みで、印刷には出ません。青空文庫の児童文学 7 作品の人手のルビと比べると、点線なしのルビの 96.9% が同じ読みでした（2026年9月24日に測定）。</p>
-      <h3>注意</h3>
-      <p>読みは辞書による自動のもので、まちがうことがあります。配る前に確かめてください。解析はこの端末のブラウザの中で行い、貼った文は外部に送信されません。通信は辞書のファイルをこのサイトから取るときだけです。</p>
-      <p>精度の測り方とよくある質問は<a href="./guide.html">ふりがなメーカーの使い方</a>に。</p>
-    </details>
-    <!-- /about-tool -->
-    <p class="small"><a href="./guide.html">使い方・精度・よくある質問・ご利用上の注意</a></p>
+        <!-- about-tool: 道具の説明（使い方ページの要約。yorozu-plans QUEUE Q-003） -->
+        <details class="about-tool v3-opt" id="about-tool">
+          <summary>使い方・しくみ・注意</summary>
+          <h3>ふりがなメーカーでわかること</h3>
+          <p>貼った文の漢字に、読む人の学年に合わせてふりがなを振ります。印刷するか、形式を選んでコピーできます。</p>
+          <h3>使い方の要点</h3>
+          <ul>
+          <li>文を貼ります（1 回に 10,000 字まで）。初めてのときは辞書（約 13MB）を読み込みます。</li>
+          <li>「読む人」で学年を選びます。</li>
+          <li>プレビューで点線の語を確かめ、違う読みはタップして直します。直した読みはこの端末に保存され、次の文にも使われます。</li>
+          </ul>
+          <h3>しくみ</h3>
+          <p>「N年生」を選ぶと、N−1年生までに習う漢字だけでできた語には振りません。N年生で習う字から上を 1 字でも含む語には、語全体に振ります。学年の字は学年別漢字配当表、中学生・大人は常用漢字表で決めます。人名などの固有名詞と、辞書にない語には振りません。点線は自信のない読みで、印刷には出ません。青空文庫の児童文学 7 作品の人手のルビと比べると、点線なしのルビの 96.9% が同じ読みでした（2026年9月24日に測定）。</p>
+          <h3>注意</h3>
+          <p>読みは辞書による自動のもので、まちがうことがあります。配る前に確かめてください。解析はこの端末のブラウザの中で行い、貼った文は外部に送信されません。通信は辞書のファイルをこのサイトから取るときだけです。</p>
+          <p>精度の測り方とよくある質問は<a href="./guide.html">ふりがなメーカーの使い方</a>に。</p>
+        </details>
+        <!-- /about-tool -->
+      </div>
+
+      <div class="v3-end">
+        <p><a href="./guide.html">使い方・精度・よくある質問・ご利用上の注意</a></p>
+      </div>
+    </div>
 
   </main>
 
-  <footer class="app-footer">
+  <footer class="v3-foot">
     <nav class="footer-nav" aria-label="フッターナビゲーション">
       <ul>
         <li><a href="../">yorozu-craft トップ</a></li><!-- yorozu-foot:begin genre li --><li><a href="https://yorozu-craft.com/gakko/">学校</a></li><!-- yorozu-foot:end -->
@@ -194,7 +223,7 @@
   </footer>
 
   <!-- 印刷用（画面には出さない） -->
-  <div id="print-sheet" class="print-sheet" aria-hidden="true"></div>
+  <div id="print-sheet" class="print-area print-sheet" aria-hidden="true"></div>
 
   <dialog id="fix-dialog" class="fix-dialog" aria-labelledby="fix-title">
     <form method="dialog" id="fix-form">
@@ -226,6 +255,7 @@
   <script src="./constants.js"></script>
   <script src="./calc.js"></script>
   <script src="./reset-storage.js"></script>
+  <script src="./screen-v3.js"></script>
   <script src="./main.js"></script>
   <!-- Cloudflare Web Analytics（Cookie を使わないアクセス解析） --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "b79bf821e1fd4b6683866d493b1de426"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
