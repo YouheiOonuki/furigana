@@ -79,7 +79,10 @@
     <section class="v3-set" id="sec-input" aria-label="Settings">
       <label for="src" class="big-label">Japanese text</label>
       <textarea id="src" rows="6" placeholder="e.g. 楽器を持って、八時十分までに体育館に来てください。" lang="ja" autocomplete="off" spellcheck="false"></textarea>
-      <output class="counter small"><span id="count">0</span> / 10,000 characters <span id="limit-msg" class="field-error" aria-live="polite"></span></output>
+      <div class="counter-row small">
+        <output class="counter"><span id="count">0</span> / 10,000 characters <span id="limit-msg" class="field-error" aria-live="polite"></span></output>
+        <span>Your text is not sent.</span>
+      </div>
       <div class="field">
         <label for="reader">Show furigana for</label>
         <select id="reader" class="wide">
@@ -113,9 +116,9 @@
             <option value="brackets">Brackets 漢字（かんじ）</option>
             <option value="hiragana">Hiragana only</option>
           </select>
-          <button type="button" class="btn" id="copy">Copy</button>
+          <button type="button" class="btn" id="copy" disabled>Copy</button>
         </span>
-        <button type="button" class="btn" id="open-reading">Reading view</button>
+        <button type="button" class="btn" id="open-reading" disabled>Reading view</button>
       </div>
     </section>
 

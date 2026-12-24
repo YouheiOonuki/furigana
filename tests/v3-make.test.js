@@ -39,7 +39,9 @@ test('辞書を読む間・読んだ後・設定を選ぶ間の面の字。触�
     r.writeHead(200, { 'content-type': TYPE[file.split('.').pop()] || 'application/octet-stream' });
     const b = fs.readFileSync(file);
     if (!file.endsWith('.wasm')) { r.end(b); return; }
-    r.write(b.subarray(0, b.length >> 1)); gate.then(() => r.end(b.subarray(b.length >> 1)));
+    // 進みの知らせは 0.1 秒に 1 回（worker.js）。間を空けて 2 回に分け、半分の所で止める
+    r.write(b.subarray(0, b.length >> 2));
+    setTimeout(() => { r.write(b.subarray(b.length >> 2, b.length >> 1)); gate.then(() => r.end(b.subarray(b.length >> 1))); }, 400);
   });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
   const b = await require('playwright').chromium.launch();
@@ -62,13 +64,15 @@ test('辞書を読む間・読んだ後・設定を選ぶ間の面の字。触�
       };
       const pick = (s, v) => p.evaluate(([q, t]) => { const e = document.querySelector(q); e.value = t; e.dispatchEvent(new Event('change', { bubbles: true })); }, [s, v]);
       assert.equal(await made(), lang ? 'Furigana on 5 words' : '5語にふりがな');
-      assert.ok(await p.isDisabled('#print')); await fits('開いた時');
+      for (const id of ['#print', '#copy', '#open-reading']) assert.ok(await p.isDisabled(id), `${at} 例の間: ${id}`);
+      await fits('開いた時');
       await still('#src', () => p.evaluate(() => { const e = document.getElementById('src'); e.value = '猫が来た。\n学校へ行く。\n薔薇を見る。'; e.dispatchEvent(new Event('input', { bubbles: true })); }),
         () => /[1-9]\d?%/.test(document.getElementById('made').textContent), '辞書を読む間');
       assert.match(await made(), lang ? /^Loading dictionary \d+%$/ : /^辞書を読み込み中 \d+%$/);
       assert.ok(await p.isDisabled('#print'));
       assert.equal(await p.evaluate(() => document.getElementById('result-card').classList.contains('is-example')), false);
       await still('#src', async () => open(), () => !document.getElementById('print').disabled, '読んだ後');
+      for (const id of ['#copy', '#open-reading']) assert.ok(await p.isEnabled(id), `${at} 読んだ後: ${id}`);
       assert.equal(await made(), lang ? 'Furigana on 6 words' : '6語にふりがな');
       await still('#reader', () => pick('#reader', '8'), null, '読む人');
       assert.equal(await made(), lang ? 'Furigana on 1 word' : '1語にふりがな');

@@ -14,7 +14,7 @@
   var TEXT = {
     ja: {
       idle: '文を貼ると、辞書（約 13MB、初回だけ）を読み込んで解析します。',
-      loading: '初回だけ。本文は送りません。',
+      loading: '初回だけ。',
       loadingMade: function (p) { return ['辞書を読み込み中 ', p + '%']; },
       loadingBy: function (mb) { return mb + ' / 13MB'; },
       made: function (n) { return [n.toLocaleString('ja-JP') + '語に', 'ふりがな']; },   // 面の 1 行を 2 つに分けた物（間で折れる）
@@ -25,7 +25,7 @@
       analysing: '解析しています…',
       loadFailed: '辞書を読み込めませんでした。通信を確かめて、文を貼り直してください。',
       noWorker: 'このブラウザでは解析できません（Web Worker のモジュールに未対応）。新しいブラウザでお試しください。',
-      summary: function (s) { return '振った語 ' + s.ruby + '（うち点線 ' + s.marked + '）・振らなかった語（人名・知らない語など）' + s.skipped + '。'; },
+      summary: function (s) { return 'ふりがな ' + s.ruby + '語（要確認 ' + s.marked + '語）・なし ' + s.skipped + '語'; },
       overLimit: function (n) { return '10,000 字を超えた分（' + n.toLocaleString('ja-JP') + ' 字）は使いません。'; },
       readerHint: {
         0: 'すべての漢字に振ります。',
@@ -65,7 +65,7 @@
     },
     en: {
       idle: 'Paste text to start. The dictionary (about 13 MB) downloads once, the first time only.',
-      loading: 'First time only. Your text is not sent.',
+      loading: 'First time only.',
       loadingMade: function (p) { return ['Loading dictionary ', p + '%']; },
       loadingBy: function (mb) { return mb + ' of 13 MB'; },
       made: function (n) { return ['Furigana on ', n.toLocaleString('en-US') + (n === 1 ? ' word' : ' words')]; },
@@ -138,7 +138,7 @@
     src: $('src'), count: $('count'), limitMsg: $('limit-msg'), reader: $('reader'), readerHint: $('reader-hint'), marks: $('marks'),
     size: $('size'), format: $('format'), statusText: $('status-text'), bar: $('bar'), barIn: $('bar-in'), preview: $('preview'),
     out: $('out'), vertical: $('vertical'), printmarks: $('printmarks'), credit: $('credit'), dictCount: $('dict-count'),
-    dictList: $('dict-list'), backupMsg: $('backup-msg'), printSheet: $('print-sheet'), fixbar: $('fixbar'), fixbarText: $('fixbar-text'), out1: $('result-card'), say: $('say'), made: $('made'), by: $('by'), print: $('print'),
+    dictList: $('dict-list'), backupMsg: $('backup-msg'), printSheet: $('print-sheet'), fixbar: $('fixbar'), fixbarText: $('fixbar-text'), out1: $('result-card'), say: $('say'), made: $('made'), by: $('by'), print: $('print'), copy: $('copy'), openReading: $('open-reading'),
   };
 
   var settings = Calc.normalizeSettings(store.get('settings', {}));
@@ -188,7 +188,7 @@
     el.made.setAttribute('data-len', state === 'ng' ? 't' : w > 14 ? 'l' : w > 11.5 ? 'm' : '');
     if (el.by.textContent !== by) el.by.textContent = by;
     el.out1.classList.toggle('is-example', state === 'ex');
-    el.print.disabled = state !== 'ok';
+    el.print.disabled = el.copy.disabled = el.openReading.disabled = state !== 'ok';
     el.fixbarText.textContent = t;
   }
   function showResult(units, state) { showMade(T.made(Calc.summarize(units).ruby), T.by[settings.reader] || T.by[0], state); }
@@ -377,7 +377,7 @@
     if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
     return Promise.reject(new Error('no clipboard'));
   }
-  $('copy').addEventListener('click', function () {
+  el.copy.addEventListener('click', function () {
     if (!last.units.length) { status(T.nothing); return; }
     var f = settings.format;
     var p = f === 'html'
@@ -447,7 +447,7 @@
 
   // --- 大きな字で読む ---
   var rv = $('reading-view'), rvSize = 1.6;
-  $('open-reading').addEventListener('click', function () {
+  el.openReading.addEventListener('click', function () {
     if (!last.units.length) { status(T.nothing); el.src.focus(); return; }
     $('rv-body').innerHTML = sheetHtml(false, false);
     $('rv-body').style.fontSize = rvSize + 'rem';
