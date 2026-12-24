@@ -22,7 +22,7 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="theme-color" content="#eef0f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#15191d" media="(prefers-color-scheme: dark)">
 
   <script type="application/ld+json">
@@ -46,33 +46,46 @@
   <link rel="manifest" href="/furigana/manifest.webmanifest">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
     <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="../skin-v3.css">
+  <!-- 面の 1 行と見本は main.js で描くので、描き終わるまで本体を見えなくしてレイアウトのずれ（CLS）を防ぐ。3 秒たったら必ず見せる -->
+  <script>document.documentElement.classList.add('js-loading');setTimeout(function(){document.documentElement.classList.remove('js-loading');},3000);</script>
 </head>
 <body class="tool-page">
 
-  <!-- 固定バー（SCREEN D59: 上端）。見本ができて、印刷ボタンが画面の外にあるときだけ出す -->
-  <div class="fixed-bar" id="fixbar" hidden>
-    <div class="fixbar-in">
-      <button type="button" class="btn-primary" data-action="print">Print</button>
-      <a href="#sec-preview">Preview</a>
-    </div>
-  </div>
-
-  <header class="app-header">
-    <h1>Furigana <span lang="ja">(ふりがな)</span> Generator: Kanji to Furigana</h1>
-    <p class="subtitle">Add furigana to Japanese text, by Japanese school grade. Your text never leaves this browser.</p>
-    <p class="lang-switch"><a href="../" hreflang="ja" lang="ja">日本語</a></p>
+  <header class="v3-head">
+    <a class="v3-logo" href="../../en/">yorozu-craft</a>
+    <a class="v3-lang" href="../" lang="ja" hreflang="ja">日本語</a>
   </header>
 
-  <main class="app-main">
+  <!-- 面が画面の外にある間、上端に出す 1 行。押すと印刷する（SCREEN.md 1.1「v3 の頁」）。例の間は無い -->
+  <div class="fixed-bar v3-pin" id="fixbar" hidden>
+    <button type="button" data-action="print"><span id="fixbar-text"></span><b>Print</b></button>
+  </div>
 
-    <!-- 画面の骨組み「入力 → 結果」（yorozu-plans の docs/SCREEN.md 1.1）。文と読む人 → 見本（結果）と印刷・コピー → くわしい設定などは details -->
-    <section class="card" id="sec-input" aria-label="Text and settings">
+  <main class="v3-make">
+
+    <h1>Furigana <span lang="ja">(ふりがな)</span> Generator: Kanji to Furigana</h1>
+
+    <!-- 面: ふりがなを付けた語の数・読む人・主のボタン 1 つ。辞書を読む間は、その進み -->
+    <section class="v3-out" id="result-card" tabindex="-1" aria-label="Furigana">
+      <div class="v3-say2" id="say" aria-live="polite">
+        <p class="v3-made result-big" id="made"></p>
+        <p class="v3-by" id="by"></p>
+      </div>
+      <button type="button" class="btn-primary" id="print" data-action="print">Print</button>
+    </section>
+
+    <!-- 主な入力 -->
+    <section class="v3-set" id="sec-input" aria-label="Settings">
       <label for="src" class="big-label">Japanese text</label>
       <textarea id="src" rows="6" placeholder="e.g. 楽器を持って、八時十分までに体育館に来てください。" lang="ja" autocomplete="off" spellcheck="false"></textarea>
-      <output class="counter small"><span id="count">0</span> / 10,000 characters <span id="limit-msg" class="field-error" aria-live="polite"></span></output>
+      <div class="counter-row small">
+        <output class="counter"><span id="count">0</span> / 10,000 characters <span id="limit-msg" class="field-error" aria-live="polite"></span></output>
+        <span>Your text is not sent.</span>
+      </div>
       <div class="field">
         <label for="reader">Show furigana for</label>
-        <select id="reader">
+        <select id="reader" class="wide">
           <option value="0">All kanji</option>
           <option value="2">Kanji above Grade 1</option>
           <option value="3">Kanji above Grade 2</option>
@@ -90,11 +103,11 @@
       </div>
     </section>
 
-    <section class="card" id="sec-preview" aria-labelledby="h-preview">
-      <h2 id="h-preview">Preview</h2>
+    <!-- 出来上がりの見本 -->
+    <section class="v3-sample" id="sec-preview" tabindex="-1" aria-labelledby="h-preview">
+      <h2 class="visually-hidden" id="h-preview">Preview</h2>
       <div id="preview" class="sheet size-m" lang="ja"></div>
       <div class="actions" id="actions">
-        <button type="button" class="btn-primary" data-action="print">Print (A4)</button>
         <span class="copy-group">
           <label for="format" class="visually-hidden">Copy format</label>
           <select id="format">
@@ -103,67 +116,78 @@
             <option value="brackets">Brackets 漢字（かんじ）</option>
             <option value="hiragana">Hiragana only</option>
           </select>
-          <button type="button" class="btn" id="copy">Copy</button>
+          <button type="button" class="btn" id="copy" disabled>Copy</button>
         </span>
-        <button type="button" class="btn" id="open-reading">Reading view</button>
+        <button type="button" class="btn" id="open-reading" disabled>Reading view</button>
       </div>
     </section>
 
-    <details class="card" id="more">
-      <summary>Output format and more settings</summary>
-      <div class="field">
-        <label class="inline"><input type="checkbox" id="marks" checked> Underline unsure readings (screen only)</label>
+    <!-- 折りたたみの設定 -->
+    <div class="v3-fold">
+      <div class="v3-opts">
+        <details class="v3-opt" id="more">
+          <summary>Output format and more settings</summary>
+          <div class="field">
+            <label class="inline"><input type="checkbox" id="marks" checked> Underline unsure readings (screen only)</label>
+          </div>
+          <div class="field">
+            <label for="size">Text size</label>
+            <select id="size">
+              <option value="m">Normal</option>
+              <option value="l">Large</option>
+              <option value="xl">Extra large</option>
+            </select>
+          </div>
+          <div class="field"><label class="inline"><input type="checkbox" id="vertical"> Print in vertical writing</label></div>
+          <div class="field"><label class="inline"><input type="checkbox" id="printmarks"> Print the underlines too</label></div>
+          <div class="field"><label class="inline"><input type="checkbox" id="credit" checked> Add a small “Made at yorozu-craft.com/furigana/print/” line</label></div>
+          <div class="field">
+            <span class="label">Furigana in</span>
+            <label class="inline"><input type="radio" name="script" value="hiragana" checked> Hiragana</label>
+            <label class="inline"><input type="radio" name="script" value="romaji"> Romaji (Hepburn)</label>
+          </div>
+          <div class="field">
+            <label for="out">Text to copy (format chosen above)</label>
+            <textarea id="out" rows="5" readonly></textarea>
+          </div>
+        </details>
       </div>
-      <div class="field">
-        <label for="size">Text size</label>
-        <select id="size">
-          <option value="m">Normal</option>
-          <option value="l">Large</option>
-          <option value="xl">Extra large</option>
-        </select>
-      </div>
-      <div class="field"><label class="inline"><input type="checkbox" id="vertical"> Print in vertical writing</label></div>
-      <div class="field"><label class="inline"><input type="checkbox" id="printmarks"> Print the underlines too</label></div>
-      <div class="field"><label class="inline"><input type="checkbox" id="credit" checked> Add a small “Made at yorozu-craft.com/furigana/print/” line</label></div>
-      <div class="field">
-        <span class="label">Furigana in</span>
-        <label class="inline"><input type="radio" name="script" value="hiragana" checked> Hiragana</label>
-        <label class="inline"><input type="radio" name="script" value="romaji"> Romaji (Hepburn)</label>
-      </div>
-      <div class="field">
-        <label for="out">Text to copy (format chosen above)</label>
-        <textarea id="out" rows="5" readonly></textarea>
-      </div>
-    </details>
+    </div>
 
-    <details class="card" id="dict-box">
-      <summary>Corrected readings (<span id="dict-count">0</span>)</summary>
-      <p class="small">Corrections are saved on this device and used for your next texts too.</p>
-      <ul class="dict-list" id="dict-list"></ul>
-    </details>
+    <div class="v3-rest">
+      <div class="v3-opts">
+        <details class="v3-opt" id="dict-box">
+          <summary>Corrected readings <span class="opt-state" id="dict-count">0</span></summary>
+          <p class="small">Corrections are saved on this device and used for your next texts too.</p>
+          <ul class="dict-list" id="dict-list"></ul>
+        </details>
 
-    <details class="card" id="backup-box">
-      <summary>Save, back up, bookmarklet</summary>
-      <p class="small">Your text and corrections are saved only in this browser (localStorage, keys <code>furigana_*</code>) and never sent anywhere. Use these buttons to back up, restore or clear.</p>
-      <p class="btn-row">
-        <button type="button" class="btn" id="backup-export">Save to file</button>
-        <button type="button" class="btn" id="backup-import">Load from file</button>
-        <button type="button" class="btn" id="clear-all">Clear text</button>
-        <button type="button" class="btn" data-reset-storage="furigana_">Delete everything saved (reset)</button>
-      </p>
-      <input type="file" id="backup-file" accept=".json,application/json" hidden>
-      <p id="backup-msg" class="small" aria-live="polite"></p>
-      <h3>Bookmarklet (computer)</h3>
-      <p class="small">Drag the link to your bookmarks bar. On any page, click it to open the selected text (or the page text) here.</p>
-      <p><a id="bookmarklet" class="chip" href="#">Add furigana</a></p>
-    </details>
+        <details class="v3-opt" id="backup-box">
+          <summary>Save, back up, bookmarklet</summary>
+          <p class="small">Your text and corrections are saved only in this browser (localStorage, keys <code>furigana_*</code>) and never sent anywhere. Use these buttons to back up, restore or clear.</p>
+          <p class="btn-row">
+            <button type="button" class="btn" id="backup-export">Save to file</button>
+            <button type="button" class="btn" id="backup-import">Load from file</button>
+            <button type="button" class="btn" id="clear-all">Clear text</button>
+            <button type="button" class="btn" data-reset-storage="furigana_">Delete everything saved (reset)</button>
+          </p>
+          <input type="file" id="backup-file" accept=".json,application/json" hidden>
+          <p id="backup-msg" class="small" aria-live="polite"></p>
+          <h3>Bookmarklet (computer)</h3>
+          <p class="small">Drag the link to your bookmarks bar. On any page, click it to open the selected text (or the page text) here.</p>
+          <p><a id="bookmarklet" class="chip" href="#">Add furigana</a></p>
+        </details>
+      </div>
 
-    <p class="small"><a href="./guide.html">How it works, accuracy and FAQ</a></p>
-    <p class="small translation-note">This is an English translation of the <a href="../" hreflang="ja">Japanese page</a>. If the two differ, the Japanese version prevails.</p>
+      <div class="v3-end">
+        <p><a href="./guide.html">How it works, accuracy and FAQ</a></p>
+        <p class="small translation-note">This is an English translation of the <a href="../" hreflang="ja">Japanese page</a>. If the two differ, the Japanese version prevails.</p>
+      </div>
+    </div>
 
   </main>
 
-  <footer class="app-footer">
+  <footer class="v3-foot">
     <nav class="footer-nav" aria-label="Footer navigation">
       <ul>
         <li><a href="../../en/">yorozu-craft home</a></li>
@@ -177,7 +201,7 @@
   </footer>
 
   <!-- 印刷用（画面には出さない） -->
-  <div id="print-sheet" class="print-sheet" aria-hidden="true"></div>
+  <div id="print-sheet" class="print-area print-sheet" aria-hidden="true"></div>
 
   <dialog id="fix-dialog" class="fix-dialog" aria-labelledby="fix-title">
     <form method="dialog" id="fix-form">
@@ -209,6 +233,7 @@
   <script src="../constants.js"></script>
   <script src="../calc.js"></script>
   <script src="../reset-storage.js"></script>
+  <script src="../screen-v3.js"></script>
   <script src="../main.js"></script>
   <!-- Cloudflare Web Analytics（Cookie を使わないアクセス解析） --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "b79bf821e1fd4b6683866d493b1de426"}'></script><!-- End Cloudflare Web Analytics -->
 </body>

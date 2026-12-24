@@ -14,12 +14,18 @@
   var TEXT = {
     ja: {
       idle: '文を貼ると、辞書（約 13MB、初回だけ）を読み込んで解析します。',
-      loading: function (p, mb) { return '辞書を読み込み中… ' + p + '%（' + mb + ' / 13MB。初回だけ。本文は送りません）'; },
+      loading: '初回だけ。',
+      loadingMade: function (p) { return ['辞書を読み込み中 ', p + '%']; },
+      loadingBy: function (mb) { return mb + ' / 13MB'; },
+      made: function (n) { return [n.toLocaleString('ja-JP') + '語に', 'ふりがな']; },   // 面の 1 行を 2 つに分けた物（間で折れる）
+      by: { 0: 'すべての漢字', 2: '2年生で習う漢字から', 3: '3年生で習う漢字から', 4: '4年生で習う漢字から', 5: '5年生で習う漢字から', 6: '6年生で習う漢字から', 7: '中学校で習う漢字から', 8: '常用漢字の外だけ' },
+      failedMade: '辞書を読み込めませんでした',
+      noWorkerMade: 'このブラウザでは使えません',
       preparing: '辞書を準備しています…',
       analysing: '解析しています…',
       loadFailed: '辞書を読み込めませんでした。通信を確かめて、文を貼り直してください。',
       noWorker: 'このブラウザでは解析できません（Web Worker のモジュールに未対応）。新しいブラウザでお試しください。',
-      summary: function (s) { return '振った語 ' + s.ruby + '（うち点線 ' + s.marked + '）・振らなかった語（人名・知らない語など）' + s.skipped + '。'; },
+      summary: function (s) { return 'ふりがな ' + s.ruby + '語（要確認 ' + s.marked + '語）・なし ' + s.skipped + '語'; },
       overLimit: function (n) { return '10,000 字を超えた分（' + n.toLocaleString('ja-JP') + ' 字）は使いません。'; },
       readerHint: {
         0: 'すべての漢字に振ります。',
@@ -59,7 +65,13 @@
     },
     en: {
       idle: 'Paste text to start. The dictionary (about 13 MB) downloads once, the first time only.',
-      loading: function (p, mb) { return 'Downloading the dictionary… ' + p + '% (' + mb + ' of 13 MB, first time only; your text is not sent)'; },
+      loading: 'First time only.',
+      loadingMade: function (p) { return ['Loading dictionary ', p + '%']; },
+      loadingBy: function (mb) { return mb + ' of 13 MB'; },
+      made: function (n) { return ['Furigana on ', n.toLocaleString('en-US') + (n === 1 ? ' word' : ' words')]; },
+      by: { 0: 'All kanji', 2: 'Kanji above Grade 1', 3: 'Kanji above Grade 2', 4: 'Kanji above Grade 3', 5: 'Kanji above Grade 4', 6: 'Kanji above Grade 5', 7: 'Kanji above Grade 6', 8: 'Kanji outside the Jōyō list' },
+      failedMade: 'Dictionary not loaded',
+      noWorkerMade: 'This browser is not supported',
       preparing: 'Preparing the dictionary…',
       analysing: 'Analyzing…',
       loadFailed: 'The dictionary could not be downloaded. Check your connection and paste the text again.',
@@ -126,7 +138,7 @@
     src: $('src'), count: $('count'), limitMsg: $('limit-msg'), reader: $('reader'), readerHint: $('reader-hint'), marks: $('marks'),
     size: $('size'), format: $('format'), statusText: $('status-text'), bar: $('bar'), barIn: $('bar-in'), preview: $('preview'),
     out: $('out'), vertical: $('vertical'), printmarks: $('printmarks'), credit: $('credit'), dictCount: $('dict-count'),
-    dictList: $('dict-list'), backupMsg: $('backup-msg'), printSheet: $('print-sheet'), fixbar: $('fixbar'), actions: $('actions'),
+    dictList: $('dict-list'), backupMsg: $('backup-msg'), printSheet: $('print-sheet'), fixbar: $('fixbar'), fixbarText: $('fixbar-text'), out1: $('result-card'), say: $('say'), made: $('made'), by: $('by'), print: $('print'), copy: $('copy'), openReading: $('open-reading'),
   };
 
   var settings = Calc.normalizeSettings(store.get('settings', {}));
@@ -166,19 +178,35 @@
     else { el.bar.hidden = false; el.barIn.style.width = Math.max(2, Math.min(100, progress)) + '%'; }
   }
 
+  // --- 面: 出来上がる物の 1 行（parts は間で折れる組）と補足の 1 行 ---
+  // state は ex（例）・work（読み込み・解析の間）・ng（出来ない）・ok
+  function showMade(parts, by, state) {
+    var t = parts.join(''), w = t.replace(/[^ -~]/g, '').length * 0.6 + t.replace(/[ -~]/g, '').length + (state === 'ex' ? 2 : 0);   // 全角で数えた幅
+    var h = parts.map(function (x) { return '<span>' + Calc.escHtml(x).replace(/^ | $/g, '&nbsp;') + '</span>'; }).join('');
+    el.say.setAttribute('aria-live', state === 'work' ? 'off' : 'polite');   // 進みの数字は読み上げない
+    if (el.made.innerHTML !== h) el.made.innerHTML = h;
+    el.made.setAttribute('data-len', state === 'ng' ? 't' : w > 14 ? 'l' : w > 11.5 ? 'm' : '');
+    if (el.by.textContent !== by) el.by.textContent = by;
+    el.out1.classList.toggle('is-example', state === 'ex');
+    el.print.disabled = el.copy.disabled = el.openReading.disabled = state !== 'ok';
+    el.fixbarText.textContent = t;
+  }
+  function showResult(units, state) { showMade(T.made(Calc.summarize(units).ruby), T.by[settings.reader] || T.by[0], state); }
+  function showLoading(p, mb) { status(T.loading, p); if (!last.units.length) showMade(T.loadingMade(p), T.loadingBy(mb), 'work'); }
+  function showFailed(made, text) { status(text); if (!last.units.length) showMade([made], '', 'ng'); }
+
   // --- 解析器（Web Worker）---
   function ensureWorker() {
     if (worker || workerFailed) return;
     try {
       worker = new Worker(new URL('worker.js', BASE), { type: 'module' });
-    } catch (e) { workerFailed = true; status(T.noWorker); return; }
+    } catch (e) { workerFailed = true; showFailed(T.noWorkerMade, T.noWorker); return; }
     worker.onmessage = function (ev) {
       var m = ev.data || {};
       if (m.type === 'progress') {
         var p = Math.floor(100 * m.loaded / m.total);
-        if (!m.cached) status(T.loading(Math.min(100, p), (m.loaded / 1048576).toFixed(1)), p);
-        else status(T.preparing, 100);
-        if (p >= 100) status(T.preparing, 100);
+        if (!m.cached && p < 100) showLoading(p, (m.loaded / 1048576).toFixed(1));
+        else { status('', 100); if (!last.units.length) showMade([T.preparing], '', 'work'); }
       } else if (m.type === 'ready') {
         workerReady = true;
         window.__furiganaLoad = { fetchMs: m.fetchMs, initMs: m.initMs };   // 計測用（画面には出さない）
@@ -187,14 +215,14 @@
         var cb = pending[m.id]; delete pending[m.id];
         if (cb) cb(m.tokens);
       } else if (m.type === 'error') {
-        if (!workerReady) { workerFailed = false; worker.terminate(); worker = null; status(T.loadFailed); }
-        else status(T.loadFailed);
+        if (!workerReady) { workerFailed = false; worker.terminate(); worker = null; }
+        showFailed(T.failedMade, T.loadFailed);
       }
     };
-    worker.onerror = function () { workerFailed = true; status(T.noWorker); };
+    worker.onerror = function () { workerFailed = true; showFailed(T.noWorkerMade, T.noWorker); };
     var a = C.analyzer.value;
     worker.postMessage({ type: 'load', url: new URL(a.path + a.wasm, BASE).href, bytes: a.bytes });
-    status(T.loading(0, '0.0'), 0);
+    showLoading(0, '0.0');
   }
   function loadExtra() {
     if (extra) return Promise.resolve(extra);
@@ -213,9 +241,11 @@
     if (!text.trim()) { last = { text: '', raw: [], units: [], pieces: [] }; render(); status(T.idle); return; }
     if (!last.units.length) render();   // 例を消す（貼った文の結果が出るまで、例を結果と見まちがえない）
     ensureWorker();
+    if (workerFailed) showFailed(T.noWorkerMade, T.noWorker);
     if (!workerReady) return;   // 読み込みが終わると ready からもう一度呼ばれる
     if (last.text === text && last.raw) { relayout(); return; }
     status(T.analysing, null);
+    if (!last.units.length) showMade([T.analysing], '', 'work');
     var id = ++reqId;
     loadExtra().then(function () {
       pending[id] = function (raw) {
@@ -258,19 +288,32 @@
     if (!tappable) h = h.replace(/ tabindex="0" role="button"/g, '');
     return h;
   }
+  // 折りたたみの設定は、狭い幅では見本の下に在る。見本の高さが替わっても、触っている欄が動かないようにする
+  // （Safari は自分で直さず、押した四角に focus も移さないので、最後に触った物で測る）
+  var hand = null;
+  ['input', 'change', 'click'].forEach(function (t) { document.addEventListener(t, function (e) { hand = e.target; }, true); });
   function render() {
+    var a = hand && hand.isConnected && hand.closest('.v3-make') ? hand : null, y = a && a.getBoundingClientRect().top;
+    draw();
+    if (a && a.getClientRects().length) window.scrollBy(0, a.getBoundingClientRect().top - y);
+  }
+  function draw() {
     el.preview.className = 'sheet size-' + settings.size;
     if (!last.units.length) {
       // 欄が空なら例に振った結果。last には入れないので、印刷・コピーには出ない
-      var ex = Calc.EXAMPLE;
-      el.preview.innerHTML = currentText().trim() ? '' :
-        '<p class="sheet-example">' + sheetHtml(settings.showMarks, false, annotateText(ex.text, ex.tokens)) + '</p>';
+      el.preview.innerHTML = '';
+      if (!currentText().trim()) {
+        var ex = annotateText(Calc.EXAMPLE.text, Calc.EXAMPLE.tokens);
+        el.preview.innerHTML = '<p class="sheet-example">' + sheetHtml(settings.showMarks, false, ex) + '</p>';
+        showResult(ex, 'ex');
+      }
       el.out.value = '';
       updateFixbar();
       return;
     }
     el.preview.innerHTML = sheetHtml(settings.showMarks, true);
     el.out.value = formatText(settings.format);
+    showResult(last.units, 'ok');
     updateFixbar();
     window.yzUsed?.();
   }
@@ -307,7 +350,7 @@
     });
   }
   function buildPrintSheet() {
-    var cls = 'print-sheet size-' + settings.size + (settings.vertical ? ' vertical' : '');
+    var cls = 'print-area print-sheet size-' + settings.size + (settings.vertical ? ' vertical' : '');
     el.printSheet.className = cls;
     // 縦書きはページ全体を縦にする（Chromium は根の要素が縦書きのときだけ、横に送るページ分けをする）
     document.documentElement.classList.toggle('print-vertical', settings.vertical);
@@ -334,7 +377,7 @@
     if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
     return Promise.reject(new Error('no clipboard'));
   }
-  $('copy').addEventListener('click', function () {
+  el.copy.addEventListener('click', function () {
     if (!last.units.length) { status(T.nothing); return; }
     var f = settings.format;
     var p = f === 'html'
@@ -404,7 +447,7 @@
 
   // --- 大きな字で読む ---
   var rv = $('reading-view'), rvSize = 1.6;
-  $('open-reading').addEventListener('click', function () {
+  el.openReading.addEventListener('click', function () {
     if (!last.units.length) { status(T.nothing); el.src.focus(); return; }
     $('rv-body').innerHTML = sheetHtml(false, false);
     $('rv-body').style.fontSize = rvSize + 'rem';
@@ -414,11 +457,11 @@
   $('rv-larger').addEventListener('click', function () { rvSize = Math.min(3.2, rvSize + 0.2); $('rv-body').style.fontSize = rvSize + 'rem'; });
   $('rv-smaller').addEventListener('click', function () { rvSize = Math.max(1.0, rvSize - 0.2); $('rv-body').style.fontSize = rvSize + 'rem'; });
 
-  // --- 固定バー（見本ができていて、印刷ボタンが画面の外にあるとき）---
-  var actionsVisible = true;
-  function updateFixbar() { el.fixbar.hidden = !(last.units.length && !actionsVisible); }
+  // --- 固定バー（見本ができていて、面の印刷ボタンが画面の外にあるとき）---
+  var printVisible = true;
+  function updateFixbar() { el.fixbar.hidden = !(last.units.length && !printVisible); }
   if ('IntersectionObserver' in window) {
-    new IntersectionObserver(function (es) { actionsVisible = es[0].isIntersecting; updateFixbar(); }).observe(el.actions);
+    new IntersectionObserver(function (es) { printVisible = es[es.length - 1].isIntersecting; updateFixbar(); }).observe(el.print);
   }
 
   // --- 書き出し・読み込み（README「ツールを追加するとき」20。決定 D31）---
@@ -495,6 +538,8 @@
   if (typeof saved === 'string' && saved) { el.src.value = Calc.clampInput(saved).text; }
   takeIncoming();
   if (el.src.value) onInput(); else render();
+  if (el.src.value) analyse();   // 保存していた文で開いた時は、待たずに面を出す
+  document.documentElement.classList.remove('js-loading');
 
   // 登録は main.js と同じ階層の sw.js（/furigana/sw.js）だけ。scope: '/' を指定しない（README「ツールを追加するとき」13）
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

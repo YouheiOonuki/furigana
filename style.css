@@ -131,7 +131,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* 道具の下に 1 つだけ置く使い方へのリンクも押せる高さに（QUEUE Q-474） */
 main > p.small > a:only-child { display: inline-flex; align-items: center; min-height: var(--tap); }
 .big-label { display: block; font-weight: 700; margin-bottom: var(--sp-1); }
-.card textarea { width: 100%; line-height: var(--lh-body); resize: vertical; }
 #src { min-height: 8.5rem; }
 output.counter, output#status-text, output#reader-hint { display: block; font-size: var(--fs-s); font-weight: 400; }
 .counter { margin: var(--sp-1) 0 var(--sp-3); }
@@ -186,8 +185,6 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
 
 /* 固定バー（SCREEN D59: 上端。下端はアンカー広告が使う）。皮の .fixed-bar を上に貼る */
 .fixed-bar { position: fixed; top: 0; bottom: auto; left: 0; right: 0; z-index: 50; border-top: 0; border-bottom: 1px solid var(--border); padding: 0; }
-.fixbar-in { max-width: 680px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-1) var(--sp-4); }
-.fixed-bar a { display: inline-flex; align-items: center; min-height: var(--tap); font-weight: 700; text-decoration: none; }
 
 /* 使い方ページ */
 .content table { border-collapse: collapse; font-size: var(--fs-s); margin: var(--sp-1) 0; width: 100%; }
@@ -195,6 +192,30 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
 .content th { background: var(--bg-2); }
 .content details { margin-top: var(--sp-2); }
 .demo-ruby { background: #fff; color: #1a1a1a; padding: var(--sp-2) var(--sp-3); border-radius: var(--radius); line-height: 2.2; }
+
+/* ツールの画面（v3 の皮 main.v3-make。/furigana/ と /furigana/en/） */
+body:has(> .v3-make) { overflow-anchor: none; }   /* 触っている欄の位置は main.js の render が保つ */
+.is-example .result-big::before { content: '例'; display: inline-block; margin-right: var(--sp-2); padding: 0 var(--sp-2); border: 1px solid var(--error); border-radius: var(--radius); font-size: min(16px, 4.1vw); line-height: 1.5; vertical-align: middle; }
+:lang(en) .is-example .result-big::before { content: 'Example'; margin-right: 6px; padding: 0 4px; font-size: min(13px, 3.3vw); line-height: 1.7; }
+.v3-make .field label:not(.inline), .v3-make .big-label { font-size: 17px; margin-bottom: 6px; }
+.v3-make textarea { width: 100%; line-height: var(--lh-body); resize: vertical; }
+.v3-make .v3-set .field { margin-bottom: 0; }
+.v3-make .field .hint { margin: var(--sp-1) 0 0; }
+.counter-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-3); margin-bottom: var(--sp-3); }
+.v3-make .counter { margin: 0; }
+.v3-make .status { min-height: 5rem; margin-top: var(--sp-2); }
+.v3-make .bar { border: 0; }
+.v3-make .sheet { border: 0; min-height: 5.5rem; }   /* 辞書を読む間も、見本の場所を空けておく */
+@media (max-width: 359px) {
+  :lang(en) .v3-make .is-example .result-big { font-size: 17px; line-height: 32px; }   /* 例の印と 1 行に納める。行の高さは印が無い時と同じ */
+}
+@media (max-width: 479px) {
+  :lang(en) .counter-row, :lang(en) .counter-row .counter { font-size: 14px; }   /* 390 で 1 行に納める */
+  .v3-make .copy-group { display: contents; }
+  .v3-make .copy-group select { flex: 1 0 100%; }   /* 形式の名前が切れないよう、欄で 1 行。ボタンは次の行 */
+}
+.v3-make .v3-fold .field { margin-bottom: var(--sp-3); }
+.v3-make .translation-note { margin-top: var(--sp-3); }
 
 /* 印刷用の紙（画面では出さない） */
 .print-sheet { display: none; }
