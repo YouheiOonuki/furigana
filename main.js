@@ -188,7 +188,8 @@
     el.made.setAttribute('data-len', state === 'ng' ? 't' : w > 14 ? 'l' : w > 11.5 ? 'm' : '');
     if (el.by.textContent !== by) el.by.textContent = by;
     el.out1.classList.toggle('is-example', state === 'ex');
-    el.print.disabled = el.copy.disabled = el.openReading.disabled = state !== 'ok';
+    el.print.disabled = state !== 'ok' && state !== 'ex';   // 例のまま印刷できる
+    el.copy.disabled = el.openReading.disabled = state !== 'ok';
     el.fixbarText.textContent = t;
   }
   function showResult(units, state) { showMade(T.made(Calc.summarize(units).ruby), T.by[settings.reader] || T.by[0], state); }
@@ -256,6 +257,8 @@
       worker.postMessage({ type: 'tokenize', id: id, text: text });
     });
   }
+  /** 欄が空の間に出す例の結果（辞書は読まない）。欄に字があれば空 */
+  function exampleUnits() { return currentText().trim() ? [] : annotateText(Calc.EXAMPLE.text, Calc.EXAMPLE.tokens); }
   // 設定・直した読みが変わったら、解析はそのままで振り直す
   function annotateText(text, raw) {
     return Calc.annotate(text, Calc.alignTokens(text, raw), { reader: settings.reader }, { levels: levels, user: userDict, extra: extra || {}, amb: C.ambiguousReadings.value });
@@ -300,10 +303,10 @@
   function draw() {
     el.preview.className = 'sheet size-' + settings.size;
     if (!last.units.length) {
-      // 欄が空なら例に振った結果。last には入れないので、印刷・コピーには出ない
+      // 欄が空なら例に振った結果。last には入れないので、保存・コピーには出ない
       el.preview.innerHTML = '';
-      if (!currentText().trim()) {
-        var ex = annotateText(Calc.EXAMPLE.text, Calc.EXAMPLE.tokens);
+      var ex = exampleUnits();
+      if (ex.length) {
         el.preview.innerHTML = '<p class="sheet-example">' + sheetHtml(settings.showMarks, false, ex) + '</p>';
         showResult(ex, 'ex');
       }
@@ -354,7 +357,7 @@
     el.printSheet.className = cls;
     // 縦書きはページ全体を縦にする（Chromium は根の要素が縦書きのときだけ、横に送るページ分けをする）
     document.documentElement.classList.toggle('print-vertical', settings.vertical);
-    var body = sheetHtml(settings.printMarks, false);
+    var body = sheetHtml(settings.printMarks, false, last.units.length ? last.units : exampleUnits());
     if (settings.vertical) body = tateChuYoko('>' + body + '<').slice(1, -1);
     el.printSheet.innerHTML = '<div class="print-body sheet" lang="ja">' + body + '</div>' +
       (settings.credit ? '<p class="credit">' + Calc.escHtml(T.credit) + '</p>' : '');
@@ -362,7 +365,7 @@
   window.addEventListener('beforeprint', buildPrintSheet);
   document.querySelectorAll('[data-action="print"]').forEach(function (b) {
     b.addEventListener('click', function () {
-      if (!last.units.length) { status(T.nothing); el.src.focus(); return; }
+      if (el.print.disabled) return;
       buildPrintSheet();
       window.print();
     });

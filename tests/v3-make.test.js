@@ -31,7 +31,7 @@ try { require.resolve('playwright'); } catch (e) { hasPw = false; }
 // 本物の画面: NODE_PATH=<playwright を入れた node_modules> node --test tests/v3-make.test.js
 test('辞書を読む間・読んだ後・設定を選ぶ間の面の字。触っている欄が動かず、横にはみ出さない', { skip: !hasPw && 'playwright が無い' }, async () => {
   const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', wasm: 'application/wasm' };
-  let gate = null;
+  let gate = null, wasm = 0;
   const srv = http.createServer((q, r) => {
     let u = new URL(q.url, 'http://x').pathname; if (u.endsWith('/')) u += 'index.html';
     const file = path.join(ROOT, u);
@@ -39,6 +39,7 @@ test('辞書を読む間・読んだ後・設定を選ぶ間の面の字。触�
     r.writeHead(200, { 'content-type': TYPE[file.split('.').pop()] || 'application/octet-stream' });
     const b = fs.readFileSync(file);
     if (!file.endsWith('.wasm')) { r.end(b); return; }
+    wasm++;
     // 進みの知らせは 0.1 秒に 1 回（worker.js）。間を空けて 2 回に分け、半分の所で止める
     r.write(b.subarray(0, b.length >> 2));
     setTimeout(() => { r.write(b.subarray(b.length >> 2, b.length >> 1)); gate.then(() => r.end(b.subarray(b.length >> 1))); }, 400);
@@ -47,7 +48,7 @@ test('辞書を読む間・読んだ後・設定を選ぶ間の面の字。触�
   const b = await require('playwright').chromium.launch();
   try {
     for (const [lang, width, height] of [['', 320, 568], ['', 390, 664], ['', 1280, 800], ['en/', 320, 568], ['en/', 390, 844]]) {
-      let open; gate = new Promise((ok) => { open = ok; });
+      let open; gate = new Promise((ok) => { open = ok; }); wasm = 0;
       const ctx = await b.newContext({ viewport: { width, height }, serviceWorkers: 'block' });
       const p = await ctx.newPage(), at = `${lang || 'ja/'} ${width}x${height}`;
       await p.route(/^https:/, (r) => r.abort());
@@ -64,7 +65,12 @@ test('辞書を読む間・読んだ後・設定を選ぶ間の面の字。触�
       };
       const pick = (s, v) => p.evaluate(([q, t]) => { const e = document.querySelector(q); e.value = t; e.dispatchEvent(new Event('change', { bubbles: true })); }, [s, v]);
       assert.equal(await made(), lang ? 'Furigana on 5 words' : '5語にふりがな');
-      for (const id of ['#print', '#copy', '#open-reading']) assert.ok(await p.isDisabled(id), `${at} 例の間: ${id}`);
+      for (const id of ['#copy', '#open-reading']) assert.ok(await p.isDisabled(id), `${at} 例の間: ${id}`);
+      // 例のまま印刷できる。辞書は読まず、保存もしない
+      await p.evaluate(() => { window.printed = 0; window.print = () => { window.printed++; }; });
+      await p.click('#print');
+      assert.deepEqual(await p.evaluate(() => [window.printed, document.querySelector('#print-sheet .print-body').textContent.replace(/\([^)]*\)/g, ''), document.getElementById('src').value, localStorage.getItem('furigana_text')]), [1, '楽器を持って、八時十分までに体育館に来てください。', '', null], at);
+      assert.equal(wasm, 0, `${at}: 例の印刷で辞書を読んだ`);
       await fits('開いた時');
       await still('#src', () => p.evaluate(() => { const e = document.getElementById('src'); e.value = '猫が来た。\n学校へ行く。\n薔薇を見る。'; e.dispatchEvent(new Event('input', { bubbles: true })); }),
         () => /[1-9]\d?%/.test(document.getElementById('made').textContent), '辞書を読む間');
