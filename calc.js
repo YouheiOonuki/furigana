@@ -66,8 +66,9 @@
       var at = text.indexOf(s, pos);
       if (at < 0) continue;
       var r = t.reading && t.reading !== '*' ? kataToHira(t.reading) : '';
-      // 四年 の 四 は よ（二千二十四年・四年ぶり。解析器は よん と読む）
-      if (s === '四' && text.charAt(at + 1) === '年') r = 'よ';
+      // 四年・四人・四円・四畳 の 四 は よ（二千二十四年・四年ぶり・十四人・四人組。解析器は よん と読む）
+      var next = raw[i + 1];
+      if (s === '四' && (text.charAt(at + 1) === '年' || (next && /^(?:人(?!間)|円$|畳$)/.test(next.surface) && /^(?:ニン|エン|ジョウ)/.test(next.reading)))) r = 'よ';
       out.push({ s: s, r: r, pos: t.partOfSpeech || '', pos1: t.partOfSpeechSubcategory1 || '', start: at, end: at + s.length });
       pos = at + s.length;
     }
@@ -123,6 +124,10 @@
     return (DAY_READINGS[n] || tensKana(n) + (n % 10 === 4 ? 'よっか' : DAY_ONES[n % 10] + 'にち')) + 'かん';
   }
   function yearReading(n) { return tensKana(n) + (n % 10 === 4 ? 'よ' : NUM_KANA[n % 10]) + 'ねん'; }
+  // 〇 を挟む年・4 けたの漢数字の年（二〇二六年）の数。4 で終わる物は後ろが 年 なので よ
+  var HUNDREDS = ['', 'ひゃく', 'にひゃく', 'さんびゃく', 'よんひゃく', 'ごひゃく', 'ろっぴゃく', 'ななひゃく', 'はっぴゃく', 'きゅうひゃく'];
+  var THOUSANDS = ['', 'せん', 'にせん', 'さんぜん', 'よんせん', 'ごせん', 'ろくせん', 'ななせん', 'はっせん', 'きゅうせん'];
+  function digitYearReading(n) { return THOUSANDS[Math.floor(n / 1000)] + HUNDREDS[Math.floor(n / 100) % 10] + yearReading(n % 100); }
   function toNumber(s) {
     if (s === '百') return 100;
     var d = toHalfDigits(s).replace(/[〇零一二三四五六七八九]/g, function (c) { return c === '零' ? '0' : String('〇一二三四五六七八九'.indexOf(c)); });
@@ -143,11 +148,14 @@
   var YEAR_RE = new RegExp('^(?:(元)|' + NUM_SRC + ')年(度?)');
   // 4 で終わる年（四年生・4年間・十四年度）
   var YEAR4_RE = new RegExp('^' + NUM_SRC + '年([生間度]?)');
-  var YEAR4_AFTER = { '': '', 生: 'せい', 間: 'かん', 度: 'ど' };
+  var YEAR4_AFTER = { '': '', 生: 'せい', 間: 'かん', 度: 'ど', 代: 'だい' };
+  var DIGIT_YEAR_RE = /^([一二三四五六七八九][〇零一二三四五六七八九]{1,3})年([間度代]?)/;
+  // 時刻でない N分（九十分・30分間）。分数・十六分音符・三十分割・八十分な は除く
+  var MINUTES_RE = new RegExp('^(百?)' + NUM_SRC + '分(間?)(?!の[0-9０-９〇零一二三四五六七八九十百千数何]|音符|休符|咲|割|目|な(?![どらの]))');
   // 二三日・三四年 は「に、さん」「さん、よ」とも読むので、続いた 2 つの数は位取りと見ない（月日・時分・元号の年の中を除く）
   function isRange(d) { return d.length === 2 && '一二三四五六七八九'.indexOf(d) >= 0; }
   /**
-   * トークン i から始まる日付・時刻。語の切れ目で終わらない（三分の一・半額・三日月・十分間）、数の途中、端末の辞書に当たる語を含むときは null
+   * トークン i から始まる日付・時刻。語の切れ目で終わらない（三分の一・半額・三日月）、数の途中、端末の辞書に当たる語を含むときは null
    * @returns {{j:number, parts:Array}|null} j: 最後のトークン。parts: 語 {start, end, segs, mark, alts?}（日付は 月 と 日 で 2 語）
    */
   function numberAt(text, toks, i, dicts) {
@@ -185,6 +193,13 @@
         return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[1] + '時', r: hourReading(k) }, { b: m[2] || m[3] + '分', r: m[2] ? 'はん' : minuteReading(n) }])] };
       }
     }
+    // 時間の長さの 2 けたの N分。十分・十二分 は じゅうぶん・じゅうにぶん とも読むので、間・後・前 などの前か 約 の後だけ
+    if ((m = MINUTES_RE.exec(s)) && !isRange(m[2]) && toNumber(m[2]) >= 10 && !/時$/.test(before) &&
+      (m[1] || m[3] || !/^十二?$/.test(m[2]) || /約$/.test(before) || /^(?:後|前|以内|おき|ごと)/.test(s.slice(m[0].length)))) {
+      k = lastTok(m[0].length);
+      if (k < 0 && (n = lastTok(m[0].length + 1)) >= 0 && toks[n].s === '分の') k = n;   // 九十分の授業 は 分の で 1 つのトークン
+      if (k >= 0) return { j: k, parts: [part(start, [{ b: m[0], r: (m[1] ? 'ひゃく' : '') + minuteReading(toNumber(m[2])) + (m[3] ? 'かん' : '') }])] };
+    }
     // 漢数字の 一時 は いっとき・ひととき とも読むので、午前・午後の後だけ
     if ((m = HOUR_RE.exec(s)) && !isRange(m[1]) && (m[1] !== '一' || /午[前後]$/.test(before))) {
       k = toNumber(m[1]);
@@ -200,6 +215,14 @@
     if (ERA_RE.test(before) && (m = YEAR_RE.exec(s))) {
       n = m[1] ? 1 : toNumber(m[2]);
       if (n >= 1 && lastTok(m[0].length) >= 0) return { j: lastTok(m[0].length), parts: [part(start, [{ b: m[0], r: (m[1] ? 'がんねん' : yearReading(n)) + (m[3] ? 'ど' : '') }])] };
+    }
+    if ((m = DIGIT_YEAR_RE.exec(s)) && (m[1].length === 4 || /[〇零]/.test(m[1]))) {
+      k = m[1].length + 1;
+      var yr = digitYearReading(toNumber(m[1]));
+      if (m[2] && lastTok(k + 1) >= 0) k++;
+      if (lastTok(k) >= 0) return { j: lastTok(k), parts: [part(start, [{ b: s.slice(0, k), r: yr + YEAR4_AFTER[s.slice(m[1].length + 1, k)] }])] };
+      // 二〇二六年末: 数だけを読み、年末 は解析器の語のまま
+      if (lastTok(m[1].length) >= 0) return { j: lastTok(m[1].length), parts: [part(start, [{ b: m[1], r: yr.slice(0, -2) }])] };
     }
     if ((m = YEAR4_RE.exec(s)) && !isRange(m[1]) && toNumber(m[1]) % 10 === 4) {
       k = m[1].length + 1;
