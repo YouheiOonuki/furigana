@@ -47,7 +47,6 @@
       badReading: 'ひらがな（またはカタカナ）で入れてください。',
       copied: 'コピーしました。',
       copyFailed: 'コピーできませんでした。「出力の形式・くわしい設定」の欄から選んでコピーしてください。',
-      nothing: '先に文を貼ってください。',
       dictEmpty: 'まだありません。プレビューの語をタップして直すと、ここに入ります。',
       skipLabel: '（ふりがなを付けない）',
       del: '削除',
@@ -98,7 +97,6 @@
       badReading: 'Enter the reading in hiragana (or katakana).',
       copied: 'Copied.',
       copyFailed: 'Could not copy. Open “Output format and more settings” and copy from the box.',
-      nothing: 'Paste some text first.',
       dictEmpty: 'Nothing yet. Tap a word in the preview to correct its reading.',
       skipLabel: '(no furigana)',
       del: 'Delete',
@@ -188,8 +186,7 @@
     el.made.setAttribute('data-len', state === 'ng' ? 't' : w > 14 ? 'l' : w > 11.5 ? 'm' : '');
     if (el.by.textContent !== by) el.by.textContent = by;
     el.out1.classList.toggle('is-example', state === 'ex');
-    el.print.disabled = state !== 'ok' && state !== 'ex';   // 例のまま印刷できる
-    el.copy.disabled = el.openReading.disabled = state !== 'ok';
+    el.print.disabled = el.copy.disabled = el.openReading.disabled = state !== 'ok' && state !== 'ex';   // 例のまま押せる
     el.fixbarText.textContent = t;
   }
   function showResult(units, state) { showMade(T.made(Calc.summarize(units).ruby), T.by[settings.reader] || T.by[0], state); }
@@ -259,6 +256,12 @@
   }
   /** 欄が空の間に出す例の結果（辞書は読まない）。欄に字があれば空 */
   function exampleUnits() { return currentText().trim() ? [] : annotateText(Calc.EXAMPLE.text, Calc.EXAMPLE.tokens); }
+  /** 印刷・コピー・大きな字で読むに出す物。文の結果か、欄が空の間は例 */
+  function shown() {
+    if (last.units.length) return last;
+    var ex = exampleUnits();
+    return { units: ex, pieces: Calc.toPieces(ex, settings.script) };
+  }
   // 設定・直した読みが変わったら、解析はそのままで振り直す
   function annotateText(text, raw) {
     return Calc.annotate(text, Calc.alignTokens(text, raw), { reader: settings.reader }, { levels: levels, user: userDict, extra: extra || {}, amb: C.ambiguousReadings.value });
@@ -303,7 +306,7 @@
   function draw() {
     el.preview.className = 'sheet size-' + settings.size;
     if (!last.units.length) {
-      // 欄が空なら例に振った結果。last には入れないので、保存・コピーには出ない
+      // 欄が空なら例に振った結果。last には入れないので、「出力」の欄と保存には出ない
       el.preview.innerHTML = '';
       var ex = exampleUnits();
       if (ex.length) {
@@ -315,13 +318,12 @@
       return;
     }
     el.preview.innerHTML = sheetHtml(settings.showMarks, true);
-    el.out.value = formatText(settings.format);
+    el.out.value = formatText(settings.format, last.pieces);
     showResult(last.units, 'ok');
     updateFixbar();
     window.yzUsed?.();
   }
-  function formatText(f) {
-    var p = last.pieces;
+  function formatText(f, p) {
     if (f === 'aozora') return Calc.toAozora(p);
     if (f === 'brackets') return Calc.toBrackets(p);
     if (f === 'hiragana') return Calc.toHiraganaOnly(p);
@@ -357,7 +359,7 @@
     el.printSheet.className = cls;
     // 縦書きはページ全体を縦にする（Chromium は根の要素が縦書きのときだけ、横に送るページ分けをする）
     document.documentElement.classList.toggle('print-vertical', settings.vertical);
-    var body = sheetHtml(settings.printMarks, false, last.units.length ? last.units : exampleUnits());
+    var body = sheetHtml(settings.printMarks, false, shown().units);
     if (settings.vertical) body = tateChuYoko('>' + body + '<').slice(1, -1);
     el.printSheet.innerHTML = '<div class="print-body sheet" lang="ja">' + body + '</div>' +
       (settings.credit ? '<p class="credit">' + Calc.escHtml(T.credit) + '</p>' : '');
@@ -381,12 +383,11 @@
     return Promise.reject(new Error('no clipboard'));
   }
   el.copy.addEventListener('click', function () {
-    if (!last.units.length) { status(T.nothing); return; }
-    var f = settings.format;
+    var f = settings.format, pieces = shown().pieces;
     var p = f === 'html'
-      ? copyText(Calc.toBrackets(last.pieces), '<div lang="ja">' + Calc.toHtml(last.pieces) + '</div>')
-      : copyText(formatText(f));
-    p.then(function () { status(T.copied); }, function () { $('more').open = true; el.out.focus(); el.out.select(); status(T.copyFailed); });
+      ? copyText(Calc.toBrackets(pieces), '<div lang="ja">' + Calc.toHtml(pieces) + '</div>')
+      : copyText(formatText(f, pieces));
+    p.then(function () { status(T.copied); }, function () { $('more').open = true; el.out.value = formatText(f, pieces); el.out.focus(); el.out.select(); status(T.copyFailed); });
   });
 
   // --- タップで直す（端末の辞書 furigana_dict）---
@@ -451,8 +452,7 @@
   // --- 大きな字で読む ---
   var rv = $('reading-view'), rvSize = 1.6;
   el.openReading.addEventListener('click', function () {
-    if (!last.units.length) { status(T.nothing); el.src.focus(); return; }
-    $('rv-body').innerHTML = sheetHtml(false, false);
+    $('rv-body').innerHTML = sheetHtml(false, false, shown().units);
     $('rv-body').style.fontSize = rvSize + 'rem';
     if (rv.showModal) rv.showModal(); else rv.setAttribute('open', '');
   });

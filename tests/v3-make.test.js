@@ -65,12 +65,24 @@ test('辞書を読む間・読んだ後・設定を選ぶ間の面の字。触�
       };
       const pick = (s, v) => p.evaluate(([q, t]) => { const e = document.querySelector(q); e.value = t; e.dispatchEvent(new Event('change', { bubbles: true })); }, [s, v]);
       assert.equal(await made(), lang ? 'Furigana on 5 words' : '5語にふりがな');
-      for (const id of ['#copy', '#open-reading']) assert.ok(await p.isDisabled(id), `${at} 例の間: ${id}`);
-      // 例のまま印刷できる。辞書は読まず、保存もしない
+      // 例のまま、印刷・コピー・大きな字で読むができる。辞書は読まず、文も保存しない
       await p.evaluate(() => { window.printed = 0; window.print = () => { window.printed++; }; });
       await p.click('#print');
       assert.deepEqual(await p.evaluate(() => [window.printed, document.querySelector('#print-sheet .print-body').textContent.replace(/\([^)]*\)/g, ''), document.getElementById('src').value, localStorage.getItem('furigana_text')]), [1, '楽器を持って、八時十分までに体育館に来てください。', '', null], at);
-      assert.equal(wasm, 0, `${at}: 例の印刷で辞書を読んだ`);
+      const rubi = '楽器（がっき）を持（も）って、八時（はちじ）十分（じっぷん）までに体育館（たいいくかん）に来（き）てください。';
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const copied = async () => { await p.evaluate(() => navigator.clipboard.writeText('')); await p.click('#copy'); await p.waitForFunction(() => navigator.clipboard.readText().then((t) => t !== '')); return p.evaluate(() => navigator.clipboard.readText()); };
+      assert.equal(await copied(), rubi, `${at} コピー（ルビつき HTML の文字だけの形）`);
+      const pasted = await p.evaluate(async () => { const [i] = await navigator.clipboard.read(); return (await i.getType('text/html')).text(); });
+      assert.match(pasted, /<ruby>楽器<rp>/, at);
+      await p.selectOption('#format', 'aozora'); assert.match(await copied(), /^｜?楽器《がっき》/, at);
+      await p.selectOption('#format', 'html');
+      await p.click('#open-reading');
+      assert.ok(await p.isVisible('#rv-body'), at);
+      assert.equal(await p.evaluate(() => document.getElementById('rv-body').textContent.replace(/\([^)]*\)/g, '')), '楽器を持って、八時十分までに体育館に来てください。', at);
+      await p.click('#rv-close');
+      assert.deepEqual(await p.evaluate(() => [document.getElementById('src').value, document.getElementById('out').value, localStorage.getItem('furigana_text'), document.getElementById('result-card').classList.contains('is-example')]), ['', '', null, true], at);
+      assert.equal(wasm, 0, `${at}: 例の間に辞書を読んだ`);
       await fits('開いた時');
       await still('#src', () => p.evaluate(() => { const e = document.getElementById('src'); e.value = '猫が来た。\n学校へ行く。\n薔薇を見る。'; e.dispatchEvent(new Event('input', { bubbles: true })); }),
         () => /[1-9]\d?%/.test(document.getElementById('made').textContent), '辞書を読む間');
